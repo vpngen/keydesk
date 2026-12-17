@@ -43,10 +43,6 @@ type User struct {
 	// monthly traffic
 	MonthlyTraffic int64 `json:"MonthlyTraffic,omitempty"`
 
-	// paid until
-	// Format: date-time
-	PaidUntil *strfmt.DateTime `json:"PaidUntil,omitempty"`
-
 	// person desc
 	PersonDesc string `json:"PersonDesc,omitempty"`
 
@@ -58,9 +54,6 @@ type User struct {
 
 	// prev day traffic
 	PrevDayTraffic int64 `json:"PrevDayTraffic,omitempty"`
-
-	// pro block reason
-	ProBlockReason string `json:"ProBlockReason,omitempty"`
 
 	// pro configs
 	ProConfigs map[string]string `json:"ProConfigs,omitempty"`
@@ -81,9 +74,6 @@ type User struct {
 	// throttling till
 	// Format: date-time
 	ThrottlingTill *strfmt.DateTime `json:"ThrottlingTill,omitempty"`
-
-	// tier
-	Tier string `json:"Tier,omitempty"`
 
 	// total traffic
 	TotalTraffic int64 `json:"TotalTraffic,omitempty"`
@@ -120,10 +110,6 @@ func (m *User) Validate(formats strfmt.Registry) error {
 	}
 
 	if err := m.validateMonthlyQuotaRemainingGB(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validatePaidUntil(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -189,18 +175,6 @@ func (m *User) validateLastVisitHour(formats strfmt.Registry) error {
 func (m *User) validateMonthlyQuotaRemainingGB(formats strfmt.Registry) error {
 
 	if err := validate.Required("MonthlyQuotaRemainingGB", "body", m.MonthlyQuotaRemainingGB); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (m *User) validatePaidUntil(formats strfmt.Registry) error {
-	if typeutils.IsZero(m.PaidUntil) { // not required
-		return nil
-	}
-
-	if err := validate.FormatOf("PaidUntil", "body", "date-time", m.PaidUntil.String(), formats); err != nil {
 		return err
 	}
 

@@ -171,123 +171,6 @@ func init() {
         ]
       }
     },
-    "/pro/billing": {
-      "get": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "PRO billing state.",
-            "schema": {
-              "$ref": "#/definitions/pro_billing"
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/pro/invoices": {
-      "get": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "A list of PRO invoices.",
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/pro_invoice"
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/pro/invoices/current/pay": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "The current invoice is paid.",
-            "schema": {
-              "$ref": "#/definitions/pro_billing"
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
     "/token": {
       "post": {
         "produces": [
@@ -481,66 +364,6 @@ func init() {
         ]
       }
     },
-    "/user/{UserID}/extend": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "parameters": [
-          {
-            "type": "string",
-            "name": "UserID",
-            "in": "path",
-            "required": true
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/user_pro_extend"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "User paid period extended.",
-            "schema": {
-              "$ref": "#/definitions/user_pro_term"
-            }
-          },
-          "400": {
-            "description": "Invalid term or not a paid key"
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "404": {
-            "description": "User not found"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
     "/user/{UserID}/pro": {
       "patch": {
         "produces": [
@@ -565,66 +388,6 @@ func init() {
         "responses": {
           "200": {
             "description": "User PRO annotations updated."
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "404": {
-            "description": "User not found"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/user/{UserID}/tier": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "parameters": [
-          {
-            "type": "string",
-            "name": "UserID",
-            "in": "path",
-            "required": true
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/user_pro_tier"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "User tier changed.",
-            "schema": {
-              "$ref": "#/definitions/user_pro_term"
-            }
-          },
-          "400": {
-            "description": "Invalid tier or term"
           },
           "403": {
             "description": "You do not have necessary permissions for the resource"
@@ -951,18 +714,10 @@ func init() {
         "Economics": {
           "type": "object",
           "required": [
-            "ExpectedRevenueCents",
-            "ForecastKeyCostCents",
-            "ForecastProfitCents"
+            "ExpectedRevenueCents"
           ],
           "properties": {
             "ExpectedRevenueCents": {
-              "type": "integer"
-            },
-            "ForecastKeyCostCents": {
-              "type": "integer"
-            },
-            "ForecastProfitCents": {
               "type": "integer"
             }
           }
@@ -984,17 +739,11 @@ func init() {
               "Available": {
                 "type": "boolean"
               },
-              "CostCents": {
-                "type": "integer"
-              },
               "ExpectedCents": {
                 "type": "integer"
               },
               "Month": {
                 "type": "string"
-              },
-              "ProfitCents": {
-                "type": "integer"
               },
               "Reconstructed": {
                 "type": "boolean"
@@ -1009,16 +758,14 @@ func init() {
             "New",
             "StoppedPaying",
             "NetGrowth",
-            "Priced",
-            "Basic",
-            "Unlim"
+            "AverageSellingCents"
           ],
           "properties": {
             "Active": {
               "type": "integer"
             },
-            "Basic": {
-              "$ref": "#/definitions/pro_tier_group"
+            "AverageSellingCents": {
+              "type": "integer"
             },
             "NetGrowth": {
               "type": "integer"
@@ -1026,14 +773,8 @@ func init() {
             "New": {
               "type": "integer"
             },
-            "Priced": {
-              "type": "integer"
-            },
             "StoppedPaying": {
               "type": "integer"
-            },
-            "Unlim": {
-              "$ref": "#/definitions/pro_tier_group"
             }
           }
         },
@@ -1062,17 +803,9 @@ func init() {
           "type": "object",
           "required": [
             "NotRenewed",
-            "BasicHighUsage",
-            "BasicAtLimit",
             "InactivePaid"
           ],
           "properties": {
-            "BasicAtLimit": {
-              "$ref": "#/definitions/pro_recommendation"
-            },
-            "BasicHighUsage": {
-              "$ref": "#/definitions/pro_recommendation"
-            },
             "InactivePaid": {
               "$ref": "#/definitions/pro_recommendation"
             },
@@ -1111,7 +844,6 @@ func init() {
               "type": "string",
               "enum": [
                 "no_data",
-                "calculating",
                 "final"
               ]
             }
@@ -1120,14 +852,10 @@ func init() {
         "Thresholds": {
           "type": "object",
           "required": [
-            "BasicHighUsagePct",
             "InactiveDays",
             "GoodRenewalPct"
           ],
           "properties": {
-            "BasicHighUsagePct": {
-              "type": "integer"
-            },
             "GoodRenewalPct": {
               "type": "integer"
             },
@@ -1135,156 +863,6 @@ func init() {
               "type": "integer"
             }
           }
-        }
-      }
-    },
-    "pro_billing": {
-      "type": "object",
-      "required": [
-        "State"
-      ],
-      "properties": {
-        "CycleEnd": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "CycleIndex": {
-          "type": "integer"
-        },
-        "CycleStart": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "DueAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "EstimateCents": {
-          "type": "integer"
-        },
-        "EstimateKeys": {
-          "type": "integer"
-        },
-        "EstimateLines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/pro_invoice_line"
-          }
-        },
-        "ImmediateCharges": {
-          "type": "boolean"
-        },
-        "InvoiceID": {
-          "type": "string"
-        },
-        "IssuedAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "NextInvoiceAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "ProSince": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "State": {
-          "type": "string",
-          "enum": [
-            "paid",
-            "issued",
-            "overdue",
-            "suspended"
-          ]
-        },
-        "TotalCents": {
-          "type": "integer"
-        }
-      }
-    },
-    "pro_invoice": {
-      "type": "object",
-      "required": [
-        "ID",
-        "Status",
-        "TotalCents",
-        "KeysCount"
-      ],
-      "properties": {
-        "CreatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "DueAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "ID": {
-          "type": "string"
-        },
-        "KeysCount": {
-          "type": "integer"
-        },
-        "Lines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/pro_invoice_line"
-          }
-        },
-        "PaidAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "PeriodFrom": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "PeriodTo": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "Status": {
-          "type": "string"
-        },
-        "TotalCents": {
-          "type": "integer"
-        }
-      }
-    },
-    "pro_invoice_line": {
-      "type": "object",
-      "required": [
-        "Tier",
-        "Qty",
-        "AmountCents"
-      ],
-      "properties": {
-        "AmountCents": {
-          "type": "integer"
-        },
-        "Days": {
-          "type": "integer"
-        },
-        "PriceCents": {
-          "type": "integer"
-        },
-        "Qty": {
-          "type": "integer"
-        },
-        "Tier": {
-          "type": "string"
         }
       }
     },
@@ -1302,29 +880,6 @@ func init() {
           "items": {
             "type": "string"
           }
-        }
-      }
-    },
-    "pro_tier_group": {
-      "type": "object",
-      "required": [
-        "Count",
-        "Priced",
-        "SharePct",
-        "AverageSellingCents"
-      ],
-      "properties": {
-        "AverageSellingCents": {
-          "type": "integer"
-        },
-        "Count": {
-          "type": "integer"
-        },
-        "Priced": {
-          "type": "integer"
-        },
-        "SharePct": {
-          "type": "integer"
         }
       }
     },
@@ -1451,11 +1006,6 @@ func init() {
           "type": "number",
           "format": "integer"
         },
-        "PaidUntil": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
         "PersonDesc": {
           "type": "string"
         },
@@ -1468,9 +1018,6 @@ func init() {
         "PrevDayTraffic": {
           "type": "number",
           "format": "integer"
-        },
-        "ProBlockReason": {
-          "type": "string"
         },
         "ProConfigs": {
           "type": "object",
@@ -1495,9 +1042,6 @@ func init() {
           "format": "date-time",
           "x-nullable": true
         },
-        "Tier": {
-          "type": "string"
-        },
         "TotalTraffic": {
           "type": "number",
           "format": "integer"
@@ -1518,19 +1062,6 @@ func init() {
         }
       }
     },
-    "user_pro_extend": {
-      "type": "object",
-      "required": [
-        "Months"
-      ],
-      "properties": {
-        "Months": {
-          "type": "integer",
-          "maximum": 36,
-          "minimum": 1
-        }
-      }
-    },
     "user_pro_patch": {
       "type": "object",
       "properties": {
@@ -1548,48 +1079,6 @@ func init() {
           "type": "integer",
           "minimum": 0,
           "x-nullable": true
-        }
-      }
-    },
-    "user_pro_term": {
-      "type": "object",
-      "required": [
-        "Tier"
-      ],
-      "properties": {
-        "PaidUntil": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "Tier": {
-          "type": "string"
-        }
-      }
-    },
-    "user_pro_tier": {
-      "type": "object",
-      "required": [
-        "Tier"
-      ],
-      "properties": {
-        "ChargedCents": {
-          "type": "integer",
-          "minimum": 0,
-          "x-nullable": true
-        },
-        "Months": {
-          "type": "integer",
-          "maximum": 36,
-          "minimum": 1
-        },
-        "Tier": {
-          "type": "string",
-          "enum": [
-            "free",
-            "basic",
-            "unlim"
-          ]
         }
       }
     }
@@ -1731,123 +1220,6 @@ func init() {
             "description": "PRO analytics folded from the ledger.",
             "schema": {
               "$ref": "#/definitions/pro_analytics"
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/pro/billing": {
-      "get": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "PRO billing state.",
-            "schema": {
-              "$ref": "#/definitions/pro_billing"
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/pro/invoices": {
-      "get": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "A list of PRO invoices.",
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/pro_invoice"
-              }
-            }
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/pro/invoices/current/pay": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "responses": {
-          "200": {
-            "description": "The current invoice is paid.",
-            "schema": {
-              "$ref": "#/definitions/pro_billing"
             }
           },
           "403": {
@@ -2069,66 +1441,6 @@ func init() {
         ]
       }
     },
-    "/user/{UserID}/extend": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "parameters": [
-          {
-            "type": "string",
-            "name": "UserID",
-            "in": "path",
-            "required": true
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/user_pro_extend"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "User paid period extended.",
-            "schema": {
-              "$ref": "#/definitions/user_pro_term"
-            }
-          },
-          "400": {
-            "description": "Invalid term or not a paid key"
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "404": {
-            "description": "User not found"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
     "/user/{UserID}/pro": {
       "patch": {
         "produces": [
@@ -2153,66 +1465,6 @@ func init() {
         "responses": {
           "200": {
             "description": "User PRO annotations updated."
-          },
-          "403": {
-            "description": "You do not have necessary permissions for the resource"
-          },
-          "404": {
-            "description": "User not found"
-          },
-          "500": {
-            "description": "Internal server error"
-          },
-          "503": {
-            "description": "Maintenance",
-            "schema": {
-              "$ref": "#/definitions/maintenance_error"
-            }
-          },
-          "default": {
-            "description": "error",
-            "schema": {
-              "$ref": "#/definitions/error"
-            }
-          }
-        },
-        "security": [
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/user/{UserID}/tier": {
-      "post": {
-        "produces": [
-          "application/json"
-        ],
-        "parameters": [
-          {
-            "type": "string",
-            "name": "UserID",
-            "in": "path",
-            "required": true
-          },
-          {
-            "name": "body",
-            "in": "body",
-            "required": true,
-            "schema": {
-              "$ref": "#/definitions/user_pro_tier"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "User tier changed.",
-            "schema": {
-              "$ref": "#/definitions/user_pro_term"
-            }
-          },
-          "400": {
-            "description": "Invalid tier or term"
           },
           "403": {
             "description": "You do not have necessary permissions for the resource"
@@ -2462,18 +1714,10 @@ func init() {
     "ProAnalyticsEconomics": {
       "type": "object",
       "required": [
-        "ExpectedRevenueCents",
-        "ForecastKeyCostCents",
-        "ForecastProfitCents"
+        "ExpectedRevenueCents"
       ],
       "properties": {
         "ExpectedRevenueCents": {
-          "type": "integer"
-        },
-        "ForecastKeyCostCents": {
-          "type": "integer"
-        },
-        "ForecastProfitCents": {
           "type": "integer"
         }
       }
@@ -2488,17 +1732,11 @@ func init() {
         "Available": {
           "type": "boolean"
         },
-        "CostCents": {
-          "type": "integer"
-        },
         "ExpectedCents": {
           "type": "integer"
         },
         "Month": {
           "type": "string"
-        },
-        "ProfitCents": {
-          "type": "integer"
         },
         "Reconstructed": {
           "type": "boolean"
@@ -2512,16 +1750,14 @@ func init() {
         "New",
         "StoppedPaying",
         "NetGrowth",
-        "Priced",
-        "Basic",
-        "Unlim"
+        "AverageSellingCents"
       ],
       "properties": {
         "Active": {
           "type": "integer"
         },
-        "Basic": {
-          "$ref": "#/definitions/pro_tier_group"
+        "AverageSellingCents": {
+          "type": "integer"
         },
         "NetGrowth": {
           "type": "integer"
@@ -2529,14 +1765,8 @@ func init() {
         "New": {
           "type": "integer"
         },
-        "Priced": {
-          "type": "integer"
-        },
         "StoppedPaying": {
           "type": "integer"
-        },
-        "Unlim": {
-          "$ref": "#/definitions/pro_tier_group"
         }
       }
     },
@@ -2565,17 +1795,9 @@ func init() {
       "type": "object",
       "required": [
         "NotRenewed",
-        "BasicHighUsage",
-        "BasicAtLimit",
         "InactivePaid"
       ],
       "properties": {
-        "BasicAtLimit": {
-          "$ref": "#/definitions/pro_recommendation"
-        },
-        "BasicHighUsage": {
-          "$ref": "#/definitions/pro_recommendation"
-        },
         "InactivePaid": {
           "$ref": "#/definitions/pro_recommendation"
         },
@@ -2614,7 +1836,6 @@ func init() {
           "type": "string",
           "enum": [
             "no_data",
-            "calculating",
             "final"
           ]
         }
@@ -2623,14 +1844,10 @@ func init() {
     "ProAnalyticsThresholds": {
       "type": "object",
       "required": [
-        "BasicHighUsagePct",
         "InactiveDays",
         "GoodRenewalPct"
       ],
       "properties": {
-        "BasicHighUsagePct": {
-          "type": "integer"
-        },
         "GoodRenewalPct": {
           "type": "integer"
         },
@@ -2848,18 +2065,10 @@ func init() {
         "Economics": {
           "type": "object",
           "required": [
-            "ExpectedRevenueCents",
-            "ForecastKeyCostCents",
-            "ForecastProfitCents"
+            "ExpectedRevenueCents"
           ],
           "properties": {
             "ExpectedRevenueCents": {
-              "type": "integer"
-            },
-            "ForecastKeyCostCents": {
-              "type": "integer"
-            },
-            "ForecastProfitCents": {
               "type": "integer"
             }
           }
@@ -2882,16 +2091,14 @@ func init() {
             "New",
             "StoppedPaying",
             "NetGrowth",
-            "Priced",
-            "Basic",
-            "Unlim"
+            "AverageSellingCents"
           ],
           "properties": {
             "Active": {
               "type": "integer"
             },
-            "Basic": {
-              "$ref": "#/definitions/pro_tier_group"
+            "AverageSellingCents": {
+              "type": "integer"
             },
             "NetGrowth": {
               "type": "integer"
@@ -2899,14 +2106,8 @@ func init() {
             "New": {
               "type": "integer"
             },
-            "Priced": {
-              "type": "integer"
-            },
             "StoppedPaying": {
               "type": "integer"
-            },
-            "Unlim": {
-              "$ref": "#/definitions/pro_tier_group"
             }
           }
         },
@@ -2935,17 +2136,9 @@ func init() {
           "type": "object",
           "required": [
             "NotRenewed",
-            "BasicHighUsage",
-            "BasicAtLimit",
             "InactivePaid"
           ],
           "properties": {
-            "BasicAtLimit": {
-              "$ref": "#/definitions/pro_recommendation"
-            },
-            "BasicHighUsage": {
-              "$ref": "#/definitions/pro_recommendation"
-            },
             "InactivePaid": {
               "$ref": "#/definitions/pro_recommendation"
             },
@@ -2984,7 +2177,6 @@ func init() {
               "type": "string",
               "enum": [
                 "no_data",
-                "calculating",
                 "final"
               ]
             }
@@ -2993,14 +2185,10 @@ func init() {
         "Thresholds": {
           "type": "object",
           "required": [
-            "BasicHighUsagePct",
             "InactiveDays",
             "GoodRenewalPct"
           ],
           "properties": {
-            "BasicHighUsagePct": {
-              "type": "integer"
-            },
             "GoodRenewalPct": {
               "type": "integer"
             },
@@ -3008,156 +2196,6 @@ func init() {
               "type": "integer"
             }
           }
-        }
-      }
-    },
-    "pro_billing": {
-      "type": "object",
-      "required": [
-        "State"
-      ],
-      "properties": {
-        "CycleEnd": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "CycleIndex": {
-          "type": "integer"
-        },
-        "CycleStart": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "DueAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "EstimateCents": {
-          "type": "integer"
-        },
-        "EstimateKeys": {
-          "type": "integer"
-        },
-        "EstimateLines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/pro_invoice_line"
-          }
-        },
-        "ImmediateCharges": {
-          "type": "boolean"
-        },
-        "InvoiceID": {
-          "type": "string"
-        },
-        "IssuedAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "NextInvoiceAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "ProSince": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "State": {
-          "type": "string",
-          "enum": [
-            "paid",
-            "issued",
-            "overdue",
-            "suspended"
-          ]
-        },
-        "TotalCents": {
-          "type": "integer"
-        }
-      }
-    },
-    "pro_invoice": {
-      "type": "object",
-      "required": [
-        "ID",
-        "Status",
-        "TotalCents",
-        "KeysCount"
-      ],
-      "properties": {
-        "CreatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "DueAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "ID": {
-          "type": "string"
-        },
-        "KeysCount": {
-          "type": "integer"
-        },
-        "Lines": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/pro_invoice_line"
-          }
-        },
-        "PaidAt": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "PeriodFrom": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "PeriodTo": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "Status": {
-          "type": "string"
-        },
-        "TotalCents": {
-          "type": "integer"
-        }
-      }
-    },
-    "pro_invoice_line": {
-      "type": "object",
-      "required": [
-        "Tier",
-        "Qty",
-        "AmountCents"
-      ],
-      "properties": {
-        "AmountCents": {
-          "type": "integer"
-        },
-        "Days": {
-          "type": "integer"
-        },
-        "PriceCents": {
-          "type": "integer"
-        },
-        "Qty": {
-          "type": "integer"
-        },
-        "Tier": {
-          "type": "string"
         }
       }
     },
@@ -3175,29 +2213,6 @@ func init() {
           "items": {
             "type": "string"
           }
-        }
-      }
-    },
-    "pro_tier_group": {
-      "type": "object",
-      "required": [
-        "Count",
-        "Priced",
-        "SharePct",
-        "AverageSellingCents"
-      ],
-      "properties": {
-        "AverageSellingCents": {
-          "type": "integer"
-        },
-        "Count": {
-          "type": "integer"
-        },
-        "Priced": {
-          "type": "integer"
-        },
-        "SharePct": {
-          "type": "integer"
         }
       }
     },
@@ -3287,11 +2302,6 @@ func init() {
           "type": "number",
           "format": "integer"
         },
-        "PaidUntil": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
         "PersonDesc": {
           "type": "string"
         },
@@ -3304,9 +2314,6 @@ func init() {
         "PrevDayTraffic": {
           "type": "number",
           "format": "integer"
-        },
-        "ProBlockReason": {
-          "type": "string"
         },
         "ProConfigs": {
           "type": "object",
@@ -3331,9 +2338,6 @@ func init() {
           "format": "date-time",
           "x-nullable": true
         },
-        "Tier": {
-          "type": "string"
-        },
         "TotalTraffic": {
           "type": "number",
           "format": "integer"
@@ -3354,19 +2358,6 @@ func init() {
         }
       }
     },
-    "user_pro_extend": {
-      "type": "object",
-      "required": [
-        "Months"
-      ],
-      "properties": {
-        "Months": {
-          "type": "integer",
-          "maximum": 36,
-          "minimum": 1
-        }
-      }
-    },
     "user_pro_patch": {
       "type": "object",
       "properties": {
@@ -3384,48 +2375,6 @@ func init() {
           "type": "integer",
           "minimum": 0,
           "x-nullable": true
-        }
-      }
-    },
-    "user_pro_term": {
-      "type": "object",
-      "required": [
-        "Tier"
-      ],
-      "properties": {
-        "PaidUntil": {
-          "type": "string",
-          "format": "date-time",
-          "x-nullable": true
-        },
-        "Tier": {
-          "type": "string"
-        }
-      }
-    },
-    "user_pro_tier": {
-      "type": "object",
-      "required": [
-        "Tier"
-      ],
-      "properties": {
-        "ChargedCents": {
-          "type": "integer",
-          "minimum": 0,
-          "x-nullable": true
-        },
-        "Months": {
-          "type": "integer",
-          "maximum": 36,
-          "minimum": 1
-        },
-        "Tier": {
-          "type": "string",
-          "enum": [
-            "free",
-            "basic",
-            "unlim"
-          ]
         }
       }
     }

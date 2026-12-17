@@ -212,15 +212,11 @@ type User struct {
 	Person                    namesgenerator.Person `json:"person"`
 	Quotas                    Quota                 `json:"quotas"`
 
-	// PRO per-key attributes (see pro.go); zero values mean a regular free key,
-	// so free and VIP brigades are not affected by these fields.
-	ProTier        string    `json:"pro_tier,omitempty"`         // "" (free) | "basic" | "unlim"
-	ProPaidUntil   time.Time `json:"pro_paid_until,omitempty"`   // paid period end (zero for free keys)
-	ProTierSetAt   time.Time `json:"pro_tier_set_at,omitempty"`  // when the current paid tier started (for proration)
-	ProLabel       string    `json:"pro_label,omitempty"`        // brigadier's display label for the key
-	ProNote        string    `json:"pro_note,omitempty"`         // brigadier's private comment
-	ProSoldFor     int64     `json:"pro_sold_for,omitempty"`     // brigadier's sale price, euro cents
-	ProBlockReason string    `json:"pro_block_reason,omitempty"` // why the key is blocked: "expired" | "billing"; "" = manual block
+	// PRO per-key annotations (see pro.go); zero values on free and VIP
+	// brigades keep brigade.json unchanged for them.
+	ProLabel   string `json:"pro_label,omitempty"`    // brigadier's display label for the key
+	ProNote    string `json:"pro_note,omitempty"`     // brigadier's private comment
+	ProSoldFor int64  `json:"pro_sold_for,omitempty"` // brigadier's sale price, euro cents
 
 	// ProConfigs - ready-to-use access strings ("vless", "outline") captured at
 	// key creation so a PRO brigadier can copy them from the card at any time.
@@ -249,12 +245,12 @@ type Brigade struct {
 	BrigadeCounters
 	StatsCountersStack    `json:"counters_stack"`
 	Ver                   int                  `json:"version"`
-	VIP                   int64                `json:"vip"`                         // is vip brigade
-	PRO                   int64                `json:"pro"`                         // is pro brigade
-	ProSince              time.Time            `json:"pro_since,omitempty"`         // PRO activation: anchor of the monthly billing cycle
-	ProBillingState       string               `json:"pro_billing_state,omitempty"` // "" (paid) | "issued" | "overdue"
-	ProInvoices           []ProInvoice         `json:"pro_invoices,omitempty"`      // local invoice history (stub billing)
-	Country               string               `json:"country,omitempty"`           // keydesk look: "" = ru (default), "kg"
+	VIP                   int64                `json:"vip"`                 // is vip brigade
+	PRO                   int64                `json:"pro"`                 // PRO features on (state trial or paid)
+	ProState              string               `json:"pro_state,omitempty"` // state decided by the ministry, see pro.go
+	ProUntil              time.Time            `json:"pro_until,omitempty"` // end of the current trial or paid period
+	ProSince              time.Time            `json:"pro_since,omitempty"` // first activation: anchor of the analytics periods
+	Country               string               `json:"country,omitempty"`   // keydesk look: "" = ru (default), "kg"
 	BrigadeID             string               `json:"brigade_id"`
 	CreatedAt             time.Time            `json:"created_at"`
 	Mode                  Mode                 `json:"mode"`

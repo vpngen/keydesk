@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"time"
 
 	"github.com/vpngen/keydesk/keydesk"
 	"github.com/vpngen/keydesk/keydesk/storage"
@@ -17,13 +18,23 @@ var (
 	// ErrInvalidArgs - invalid arguments.
 	ErrInvalidArgs   = errors.New("invalid arguments")
 	ErrOnlyOneAction = errors.New("only one action must be specified")
+	ErrStateAction   = errors.New("state does not match the action")
 )
 
+// Accepted layouts of -until: a full timestamp (what the ministry sends) or a
+// date, read as the start of that day in UTC.
+var untilLayouts = []string{time.RFC3339, "2006-01-02"}
+
+type action struct {
+	on    bool
+	state string
+	until time.Time
+}
+
 func main() {
-	on, off, brigadeID, dbDir, err := parseArgs()
+	act, brigadeID, dbDir, err := parseArgs()
 	if err != nil {
 		log.Fatalf("Can't init: %s\n", err)
-		os.Exit(1)
 	}
 
 	fmt.Fprintf(os.Stderr, "Brigade: %s\n", brigadeID)
@@ -43,12 +54,15 @@ func main() {
 		log.Fatalf("Storage initialization: %s\n", err)
 	}
 
-	if err = Do(db, on, off); err != nil {
+	if err = Do(db, act); err != nil {
 		log.Fatalf("Can't do: %s\n", err)
 	}
+
+	status := db.ProStatus()
+	fmt.Fprintf(os.Stderr, "PRO: active=%t state=%q until=%s\n", status.Active, status.State, formatUntil(status.Until))
 }
 
-func parseArgs() (bool, bool, string, string, error) {
+func parseArgs() (action, string, string, error) {
 	var (
 		id    string
 		dbdir string
@@ -57,24 +71,31 @@ func parseArgs() (bool, bool, string, string, error) {
 
 	sysUser, err := user.Current()
 	if err != nil {
-		return false, false, "", "", fmt.Errorf("cannot define user: %w", err)
+		return action{}, "", "", fmt.Errorf("cannot define user: %w", err)
 	}
 
 	brigadeID := flag.String("id", "", "BrigadeID (for test)")
 	filedbDir := flag.String("d", "", "Dir for db files (for test). Default: "+storage.DefaultHomeDir+"/<BrigadeID>")
-	actionOn := flag.Bool("on", false, "Turn PRO on")
-	actionOff := flag.Bool("off", false, "Turn PRO off")
+	actionOn := flag.Bool("on", false, "Turn PRO on (state trial or paid, default paid)")
+	actionOff := flag.Bool("off", false, "Turn PRO off (state expired, cancelled or none, default none)")
+	state := flag.String("state", "", "PRO state decided by the ministry: trial | paid | expired | cancelled")
+	until := flag.String("until", "", "End of the trial or paid period, RFC 3339 or YYYY-MM-DD (UTC)")
 
 	flag.Parse()
 
 	if (*actionOn && *actionOff) || (!*actionOn && !*actionOff) {
-		return false, false, "", "", ErrOnlyOneAction
+		return action{}, "", "", ErrOnlyOneAction
+	}
+
+	act, err := newAction(*actionOn, *state, *until)
+	if err != nil {
+		return action{}, "", "", err
 	}
 
 	if *filedbDir != "" {
 		dbdir, err = filepath.Abs(*filedbDir)
 		if err != nil {
-			return false, false, "", "", fmt.Errorf("dbdir dir: %w", err)
+			return action{}, "", "", fmt.Errorf("dbdir dir: %w", err)
 		}
 	}
 
@@ -98,29 +119,62 @@ func parseArgs() (bool, bool, string, string, error) {
 		}
 	}
 
-	return *actionOn, *actionOff, id, dbdir, nil
+	return act, id, dbdir, nil
 }
 
-// Do - turn the PRO flag on/off.
-func Do(db *storage.BrigadeStorage, on, off bool) error {
-	if on && off {
-		return fmt.Errorf("cannot turn on and off at the same time")
+// newAction - validate the state against the action: -on takes an active
+// state (trial, paid), -off an inactive one (expired, cancelled, none).
+func newAction(on bool, state, until string) (action, error) {
+	act := action{on: on}
+
+	normalized, err := storage.NormalizeProState(state)
+	if err != nil {
+		return action{}, fmt.Errorf("%w: %w", ErrInvalidArgs, err)
 	}
 
-	if !on && !off {
-		return fmt.Errorf("no action specified, use 'on' or 'off'")
+	switch {
+	case on && normalized == storage.ProStateNone:
+		normalized = storage.ProStatePaid
+	case on && !storage.IsProStateActive(normalized):
+		return action{}, fmt.Errorf("%w: -on with state %q", ErrStateAction, normalized)
+	case !on && storage.IsProStateActive(normalized):
+		return action{}, fmt.Errorf("%w: -off with state %q", ErrStateAction, normalized)
 	}
 
-	if on {
-		if err := db.SetPRO(true); err != nil {
-			return fmt.Errorf("set PRO: %w", err)
+	act.state = normalized
+
+	if until != "" {
+		act.until, err = parseUntil(until)
+		if err != nil {
+			return action{}, fmt.Errorf("%w: -until: %w", ErrInvalidArgs, err)
 		}
 	}
 
-	if off {
-		if err := db.SetPRO(false); err != nil {
-			return fmt.Errorf("unset PRO: %w", err)
+	return act, nil
+}
+
+func parseUntil(value string) (time.Time, error) {
+	for _, layout := range untilLayouts {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t.UTC(), nil
 		}
+	}
+
+	return time.Time{}, fmt.Errorf("unknown time format %q", value)
+}
+
+func formatUntil(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+
+	return t.UTC().Format(time.RFC3339)
+}
+
+// Do - store the PRO state.
+func Do(db *storage.BrigadeStorage, act action) error {
+	if err := db.SetProState(act.state, act.until); err != nil {
+		return fmt.Errorf("set PRO state: %w", err)
 	}
 
 	return nil

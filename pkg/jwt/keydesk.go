@@ -42,7 +42,9 @@ type KeydeskTokenClaims struct {
 	jwt.RegisteredClaims
 
 	Vip        bool   `json:"vip"`
-	Pro        bool   `json:"pro,omitempty"`
+	Pro        bool   `json:"pro,omitempty"`       // PRO features on (state trial or paid)
+	ProState   string `json:"pro_state,omitempty"` // trial | paid | expired | cancelled; absent = never PRO
+	ProUntil   string `json:"pro_until,omitempty"` // RFC 3339 end of the current trial or paid period, when known
 	ExternalIP string `json:"external_ip,omitempty"`
 	VipURL     string `json:"vip_url,omitempty"`
 	ProURL     string `json:"pro_url,omitempty"`
@@ -95,12 +97,26 @@ func (i KeydeskTokenIssuer) CreateToken(ttl time.Duration, vip bool) KeydeskToke
 	}
 }
 
-// CreateTokenWithPro - same as CreateToken, but also carries the PRO tier flag.
+// ProTokenClaims - the PRO state of the brigade as the node knows it (the
+// ministry decides, see keydesk/storage/pro.go).
+type ProTokenClaims struct {
+	Active bool
+	State  string
+	Until  time.Time
+}
+
+// CreateTokenWithPro - same as CreateToken, but also carries the PRO state.
 // Kept as a separate method so existing CreateToken callers stay untouched.
-func (i KeydeskTokenIssuer) CreateTokenWithPro(ttl time.Duration, vip, pro bool) KeydeskTokenClaims {
+func (i KeydeskTokenIssuer) CreateTokenWithPro(ttl time.Duration, vip bool, pro ProTokenClaims) KeydeskTokenClaims {
 	claims := i.CreateToken(ttl, vip)
-	claims.Pro = pro
-	if pro {
+	claims.Pro = pro.Active
+	claims.ProState = pro.State
+
+	if !pro.Until.IsZero() {
+		claims.ProUntil = pro.Until.UTC().Format(time.RFC3339)
+	}
+
+	if pro.Active {
 		claims.ProURL = i.options.ProURL
 	}
 

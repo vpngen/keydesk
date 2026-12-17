@@ -53,20 +53,6 @@ func NewUserAPI(spec *loads.Document) *UserAPI {
 			return middleware.NotImplemented("operation GetProAnalytics has not yet been implemented")
 		}),
 
-		GetProBillingHandler: GetProBillingHandlerFunc(func(params GetProBillingParams, principal any) middleware.Responder {
-			_ = params
-			_ = principal
-
-			return middleware.NotImplemented("operation GetProBilling has not yet been implemented")
-		}),
-
-		GetProInvoicesHandler: GetProInvoicesHandlerFunc(func(params GetProInvoicesParams, principal any) middleware.Responder {
-			_ = params
-			_ = principal
-
-			return middleware.NotImplemented("operation GetProInvoices has not yet been implemented")
-		}),
-
 		GetUserHandler: GetUserHandlerFunc(func(params GetUserParams, principal any) middleware.Responder {
 			_ = params
 			_ = principal
@@ -102,13 +88,6 @@ func NewUserAPI(spec *loads.Document) *UserAPI {
 			return middleware.NotImplemented("operation PatchUserUserIDUnblock has not yet been implemented")
 		}),
 
-		PostProInvoicesCurrentPayHandler: PostProInvoicesCurrentPayHandlerFunc(func(params PostProInvoicesCurrentPayParams, principal any) middleware.Responder {
-			_ = params
-			_ = principal
-
-			return middleware.NotImplemented("operation PostProInvoicesCurrentPay has not yet been implemented")
-		}),
-
 		PostTokenHandler: PostTokenHandlerFunc(func(params PostTokenParams) middleware.Responder {
 			_ = params
 
@@ -120,20 +99,6 @@ func NewUserAPI(spec *loads.Document) *UserAPI {
 			_ = principal
 
 			return middleware.NotImplemented("operation PostUser has not yet been implemented")
-		}),
-
-		PostUserUserIDExtendHandler: PostUserUserIDExtendHandlerFunc(func(params PostUserUserIDExtendParams, principal any) middleware.Responder {
-			_ = params
-			_ = principal
-
-			return middleware.NotImplemented("operation PostUserUserIDExtend has not yet been implemented")
-		}),
-
-		PostUserUserIDTierHandler: PostUserUserIDTierHandlerFunc(func(params PostUserUserIDTierParams, principal any) middleware.Responder {
-			_ = params
-			_ = principal
-
-			return middleware.NotImplemented("operation PostUserUserIDTier has not yet been implemented")
 		}),
 
 		GetMessagesHandler: GetMessagesHandlerFunc(func(params GetMessagesParams, principal any) middleware.Responder {
@@ -205,10 +170,6 @@ type UserAPI struct {
 	DeleteUserUserIDHandler DeleteUserUserIDHandler
 	// GetProAnalyticsHandler sets the operation handler for the get pro analytics operation
 	GetProAnalyticsHandler GetProAnalyticsHandler
-	// GetProBillingHandler sets the operation handler for the get pro billing operation
-	GetProBillingHandler GetProBillingHandler
-	// GetProInvoicesHandler sets the operation handler for the get pro invoices operation
-	GetProInvoicesHandler GetProInvoicesHandler
 	// GetUserHandler sets the operation handler for the get user operation
 	GetUserHandler GetUserHandler
 	// GetUsersStatsHandler sets the operation handler for the get users stats operation
@@ -219,16 +180,10 @@ type UserAPI struct {
 	PatchUserUserIDProHandler PatchUserUserIDProHandler
 	// PatchUserUserIDUnblockHandler sets the operation handler for the patch user user ID unblock operation
 	PatchUserUserIDUnblockHandler PatchUserUserIDUnblockHandler
-	// PostProInvoicesCurrentPayHandler sets the operation handler for the post pro invoices current pay operation
-	PostProInvoicesCurrentPayHandler PostProInvoicesCurrentPayHandler
 	// PostTokenHandler sets the operation handler for the post token operation
 	PostTokenHandler PostTokenHandler
 	// PostUserHandler sets the operation handler for the post user operation
 	PostUserHandler PostUserHandler
-	// PostUserUserIDExtendHandler sets the operation handler for the post user user ID extend operation
-	PostUserUserIDExtendHandler PostUserUserIDExtendHandler
-	// PostUserUserIDTierHandler sets the operation handler for the post user user ID tier operation
-	PostUserUserIDTierHandler PostUserUserIDTierHandler
 	// GetMessagesHandler sets the operation handler for the get messages operation
 	GetMessagesHandler GetMessagesHandler
 	// MarkMessageAsReadHandler sets the operation handler for the mark message as read operation
@@ -320,12 +275,6 @@ func (o *UserAPI) Validate() error {
 	if o.GetProAnalyticsHandler == nil {
 		unregistered = append(unregistered, "GetProAnalyticsHandler")
 	}
-	if o.GetProBillingHandler == nil {
-		unregistered = append(unregistered, "GetProBillingHandler")
-	}
-	if o.GetProInvoicesHandler == nil {
-		unregistered = append(unregistered, "GetProInvoicesHandler")
-	}
 	if o.GetUserHandler == nil {
 		unregistered = append(unregistered, "GetUserHandler")
 	}
@@ -341,20 +290,11 @@ func (o *UserAPI) Validate() error {
 	if o.PatchUserUserIDUnblockHandler == nil {
 		unregistered = append(unregistered, "PatchUserUserIDUnblockHandler")
 	}
-	if o.PostProInvoicesCurrentPayHandler == nil {
-		unregistered = append(unregistered, "PostProInvoicesCurrentPayHandler")
-	}
 	if o.PostTokenHandler == nil {
 		unregistered = append(unregistered, "PostTokenHandler")
 	}
 	if o.PostUserHandler == nil {
 		unregistered = append(unregistered, "PostUserHandler")
-	}
-	if o.PostUserUserIDExtendHandler == nil {
-		unregistered = append(unregistered, "PostUserUserIDExtendHandler")
-	}
-	if o.PostUserUserIDTierHandler == nil {
-		unregistered = append(unregistered, "PostUserUserIDTierHandler")
 	}
 	if o.GetMessagesHandler == nil {
 		unregistered = append(unregistered, "GetMessagesHandler")
@@ -471,14 +411,6 @@ func (o *UserAPI) initHandlerCache() {
 	if o.handlers["GET"] == nil {
 		o.handlers["GET"] = make(map[string]http.Handler)
 	}
-	o.handlers["GET"]["/pro/billing"] = NewGetProBilling(o.context, o.GetProBillingHandler)
-	if o.handlers["GET"] == nil {
-		o.handlers["GET"] = make(map[string]http.Handler)
-	}
-	o.handlers["GET"]["/pro/invoices"] = NewGetProInvoices(o.context, o.GetProInvoicesHandler)
-	if o.handlers["GET"] == nil {
-		o.handlers["GET"] = make(map[string]http.Handler)
-	}
 	o.handlers["GET"]["/user"] = NewGetUser(o.context, o.GetUserHandler)
 	if o.handlers["GET"] == nil {
 		o.handlers["GET"] = make(map[string]http.Handler)
@@ -499,23 +431,11 @@ func (o *UserAPI) initHandlerCache() {
 	if o.handlers["POST"] == nil {
 		o.handlers["POST"] = make(map[string]http.Handler)
 	}
-	o.handlers["POST"]["/pro/invoices/current/pay"] = NewPostProInvoicesCurrentPay(o.context, o.PostProInvoicesCurrentPayHandler)
-	if o.handlers["POST"] == nil {
-		o.handlers["POST"] = make(map[string]http.Handler)
-	}
 	o.handlers["POST"]["/token"] = NewPostToken(o.context, o.PostTokenHandler)
 	if o.handlers["POST"] == nil {
 		o.handlers["POST"] = make(map[string]http.Handler)
 	}
 	o.handlers["POST"]["/user"] = NewPostUser(o.context, o.PostUserHandler)
-	if o.handlers["POST"] == nil {
-		o.handlers["POST"] = make(map[string]http.Handler)
-	}
-	o.handlers["POST"]["/user/{UserID}/extend"] = NewPostUserUserIDExtend(o.context, o.PostUserUserIDExtendHandler)
-	if o.handlers["POST"] == nil {
-		o.handlers["POST"] = make(map[string]http.Handler)
-	}
-	o.handlers["POST"]["/user/{UserID}/tier"] = NewPostUserUserIDTier(o.context, o.PostUserUserIDTierHandler)
 	if o.handlers["GET"] == nil {
 		o.handlers["GET"] = make(map[string]http.Handler)
 	}

@@ -69,26 +69,6 @@ func NewServer(
 		return keydesk.UpdateUserPro(db, params, principal)
 	})
 
-	api.PostUserUserIDTierHandler = operations.PostUserUserIDTierHandlerFunc(func(params operations.PostUserUserIDTierParams, principal interface{}) middleware.Responder {
-		return keydesk.SetUserTier(db, params, principal)
-	})
-
-	api.PostUserUserIDExtendHandler = operations.PostUserUserIDExtendHandlerFunc(func(params operations.PostUserUserIDExtendParams, principal interface{}) middleware.Responder {
-		return keydesk.ExtendUser(db, params, principal)
-	})
-
-	api.GetProBillingHandler = operations.GetProBillingHandlerFunc(func(params operations.GetProBillingParams, principal interface{}) middleware.Responder {
-		return keydesk.GetProBilling(db, params, principal)
-	})
-
-	api.GetProInvoicesHandler = operations.GetProInvoicesHandlerFunc(func(params operations.GetProInvoicesParams, principal interface{}) middleware.Responder {
-		return keydesk.GetProInvoices(db, params, principal)
-	})
-
-	api.PostProInvoicesCurrentPayHandler = operations.PostProInvoicesCurrentPayHandlerFunc(func(params operations.PostProInvoicesCurrentPayParams, principal interface{}) middleware.Responder {
-		return keydesk.PayProInvoice(db, params, principal)
-	})
-
 	api.GetProAnalyticsHandler = operations.GetProAnalyticsHandlerFunc(func(params operations.GetProAnalyticsParams, principal interface{}) middleware.Responder {
 		return keydesk.GetProAnalytics(db, params, principal)
 	})

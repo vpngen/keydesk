@@ -9,19 +9,19 @@ import (
 
 // Analytics of a PRO brigade, folded from the PRO ledger and the current
 // state of the keys. Definitions follow the product spec «PRO-Ключница -
-// обновление аналитики» (Sep 2026):
+// обновление аналитики» (Sep 2026), adjusted to the December 2026 model where
+// the subscription is per brigade and keys have no tiers:
 //
-//   - the main KPIs are computed for the brigade's current billing period
-//     (the sliding cycle of procycle.go); the chart uses calendar months;
-//   - an active paid user is a live, unblocked key on a paid tier; the sale
-//     price is a separate attribute (keys without one still count as paid);
-//   - «expected revenue» is the sum of the sale prices the brigadier entered -
-//     Generator never sees whether the end user actually paid;
-//   - «new» is the first time a key became paid; a Basic↔Unlim switch is not
-//     a new user; «stopped paying» left the paid set since the period start;
-//   - a renewal is a key that was paid at the end of the previous period and
-//     is still paid in the current one: there is no per-key payment to
-//     observe, the brigadier either keeps the key on a paid tier or not;
+//   - a paying user is a live, unblocked key with a sale price entered by the
+//     brigadier; the price is the only signal - Generator never sees whether
+//     the end user actually paid;
+//   - «expected revenue» is the sum of those prices;
+//   - «new» is the first time a key got a price; «stopped paying» left the
+//     paying set since the period start (price cleared, key blocked or deleted);
+//   - a renewal is a key that was paying at the end of the previous period and
+//     still is in the current one;
+//   - the subscription price and the invoices live in the ministry, so the
+//     node computes no cost and no profit;
 //   - history is folded from the events as of then, so a price change today
 //     never rewrites an earlier month.
 
@@ -29,19 +29,17 @@ import (
 // the backend config (env of the keydesk unit) so the frontend never
 // hardcodes them.
 type ProAnalyticsConfig struct {
-	BasicHighUsagePct int // Basic keys that used at least this share of the monthly quota
-	InactiveDays      int // paid keys without a connection for this many days
-	GoodRenewalPct    int // renewal rate that counts as a positive signal
+	InactiveDays   int // paying keys without a connection for this many days
+	GoodRenewalPct int // renewal rate that counts as a positive signal
 }
 
 // DefaultProAnalyticsConfig - thresholds used when the env sets nothing.
 func DefaultProAnalyticsConfig() ProAnalyticsConfig {
-	return ProAnalyticsConfig{BasicHighUsagePct: 80, InactiveDays: 14, GoodRenewalPct: 75}
+	return ProAnalyticsConfig{InactiveDays: 14, GoodRenewalPct: 75}
 }
 
 // Env variables of the keydesk unit that override the defaults.
 const (
-	ProAnalyticsEnvHighUsage   = "PRO_ANALYTICS_BASIC_HIGH_USAGE_PCT"
 	ProAnalyticsEnvInactive    = "PRO_ANALYTICS_INACTIVE_DAYS"
 	ProAnalyticsEnvGoodRenewal = "PRO_ANALYTICS_GOOD_RENEWAL_PCT"
 )
@@ -57,7 +55,6 @@ func ProAnalyticsConfigFromEnv(getenv func(string) string) ProAnalyticsConfig {
 		}
 	}
 
-	read(ProAnalyticsEnvHighUsage, &cfg.BasicHighUsagePct, 1, 100)
 	read(ProAnalyticsEnvInactive, &cfg.InactiveDays, 1, 365)
 	read(ProAnalyticsEnvGoodRenewal, &cfg.GoodRenewalPct, 1, 100)
 
@@ -67,7 +64,7 @@ func ProAnalyticsConfigFromEnv(getenv func(string) string) ProAnalyticsConfig {
 // ProAnalyticsConfig - the thresholds of this storage (defaults if unset).
 func (db *BrigadeStorage) ProAnalyticsConfig() ProAnalyticsConfig {
 	cfg := db.ProAnalyticsThresholds
-	if cfg.BasicHighUsagePct == 0 || cfg.InactiveDays == 0 || cfg.GoodRenewalPct == 0 {
+	if cfg.InactiveDays == 0 || cfg.GoodRenewalPct == 0 {
 		return DefaultProAnalyticsConfig()
 	}
 
@@ -76,14 +73,13 @@ func (db *BrigadeStorage) ProAnalyticsConfig() ProAnalyticsConfig {
 
 // Renewal block states.
 const (
-	ProRenewalsNoData      = "no_data"     // first period, or nobody to renew
-	ProRenewalsCalculating = "calculating" // the invoice is still payable: the result may change
-	ProRenewalsFinal       = "final"
+	ProRenewalsNoData = "no_data" // first period, or nobody to renew
+	ProRenewalsFinal  = "final"
 )
 
 const proAnalyticsMonths = 6
 
-// ProPeriod - the billing period the KPIs are computed for.
+// ProPeriod - the monthly period the KPIs are computed for.
 type ProPeriod struct {
 	Start time.Time
 	End   time.Time
@@ -92,31 +88,19 @@ type ProPeriod struct {
 
 // ProEconomics - the money block, euro cents.
 type ProEconomics struct {
-	ExpectedRevenueCents int64 // sum of the sale prices of active paid keys
-	ForecastKeyCostCents int64 // Basic/Unlim cost for the period at the current state
-	ForecastProfitCents  int64 // revenue minus cost (PRO subscription excluded)
+	ExpectedRevenueCents int64 // sum of the sale prices of paying keys
 }
 
-// ProTierGroup - active paid keys of one tier.
-type ProTierGroup struct {
-	Count               int
-	Priced              int // keys with a sale price
-	SharePct            int // of all active paid keys
+// ProPaidUsers - the paying audience of the period.
+type ProPaidUsers struct {
+	Active              int
+	New                 int
+	StoppedPaying       int
+	NetGrowth           int
 	AverageSellingCents int64
 }
 
-// ProPaidUsers - the paid audience of the period.
-type ProPaidUsers struct {
-	Active        int
-	New           int
-	StoppedPaying int
-	NetGrowth     int
-	Priced        int
-	Basic         ProTierGroup
-	Unlim         ProTierGroup
-}
-
-// ProRenewals - keys of the previous period that stayed paid in this one.
+// ProRenewals - keys of the previous period that stayed paying in this one.
 type ProRenewals struct {
 	Status   string
 	Eligible int
@@ -134,10 +118,8 @@ type ProRecommendation struct {
 
 // ProRecommendations - the «things to look at» block.
 type ProRecommendations struct {
-	NotRenewed     ProRecommendation
-	BasicHighUsage ProRecommendation
-	BasicAtLimit   ProRecommendation
-	InactivePaid   ProRecommendation
+	NotRenewed   ProRecommendation
+	InactivePaid ProRecommendation
 }
 
 // ProMonthPoint - one calendar month of history.
@@ -146,8 +128,6 @@ type ProMonthPoint struct {
 	Available     bool   // false for months before the ledger knows anything
 	Reconstructed bool   // fully before the live ledger: prices are today's
 	ExpectedCents int64  // expected revenue at month end (now for the current month)
-	CostCents     int64  // key cost accrued by days (projected to month end for the current month)
-	ProfitCents   int64
 }
 
 // ProAnalytics - the numbers for the analytics page.
@@ -164,16 +144,14 @@ type ProAnalytics struct {
 
 // proKeyState - what the fold knows about a key at a point in time.
 type proKeyState struct {
-	tier        string
 	price       int64
 	blocked     bool
 	deleted     bool
-	firstPaidAt time.Time // first time on a paid tier
-	since       time.Time // start of the current state (cost accrual)
+	firstPaidAt time.Time // first time with a sale price
 }
 
-func (s *proKeyState) activePaid() bool {
-	return !s.deleted && !s.blocked && IsValidProTier(s.tier)
+func (s *proKeyState) paying() bool {
+	return !s.deleted && !s.blocked && s.price > 0
 }
 
 type proSnapshot struct {
@@ -191,33 +169,11 @@ func proMonthStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// accrueCost - spread the monthly price of a tier over the calendar months
-// covered by [from, to): each month gets price × the share of it covered.
-func accrueCost(acc map[string]float64, tier string, from, to time.Time) {
-	price := float64(ProTierPriceCents[tier])
-	if price == 0 || !to.After(from) {
-		return
-	}
-
-	for cur := from; cur.Before(to); {
-		monthStart := proMonthStart(cur)
-		monthEnd := monthStart.AddDate(0, 1, 0)
-
-		segEnd := to
-		if monthEnd.Before(segEnd) {
-			segEnd = monthEnd
-		}
-
-		acc[proMonthKey(monthStart)] += price * segEnd.Sub(cur).Hours() / monthEnd.Sub(monthStart).Hours()
-		cur = segEnd
-	}
-}
-
 func snapshotOf(state map[string]*proKeyState) proSnapshot {
 	snap := proSnapshot{paid: map[string]bool{}}
 
 	for id, s := range state {
-		if s.activePaid() {
+		if s.paying() {
 			snap.paid[id] = true
 			snap.expected += s.price
 		}
@@ -226,7 +182,7 @@ func snapshotOf(state map[string]*proKeyState) proSnapshot {
 	return snap
 }
 
-func applyProEvent(state map[string]*proKeyState, acc map[string]float64, ev ProLedgerEvent) {
+func applyProEvent(state map[string]*proKeyState, ev ProLedgerEvent) {
 	if ev.UserID == "" {
 		return
 	}
@@ -237,22 +193,7 @@ func applyProEvent(state map[string]*proKeyState, acc map[string]float64, ev Pro
 		state[ev.UserID] = s
 	}
 
-	// Close the running cost segment before the state changes.
-	if s.activePaid() {
-		accrueCost(acc, s.tier, s.since, ev.At)
-	}
-
 	switch ev.Type {
-	case ProEvKeyCreated:
-		if ev.Tier != "" && ev.Tier != "free" {
-			s.tier = ev.Tier
-		}
-	case ProEvTierChanged:
-		if ev.Tier == "free" {
-			s.tier = TierFree
-		} else {
-			s.tier = ev.Tier
-		}
 	case ProEvPriceSet:
 		s.price = ev.Cents
 	case ProEvPriceCleared:
@@ -265,11 +206,9 @@ func applyProEvent(state map[string]*proKeyState, acc map[string]float64, ev Pro
 		s.deleted = true
 	}
 
-	if IsValidProTier(s.tier) && s.firstPaidAt.IsZero() {
+	if s.paying() && s.firstPaidAt.IsZero() {
 		s.firstPaidAt = ev.At
 	}
-
-	s.since = ev.At
 }
 
 func roundPct(part, total int) int {
@@ -280,9 +219,8 @@ func roundPct(part, total int) int {
 	return int(math.Round(float64(part) * 100 / float64(total)))
 }
 
-// proAnalyticsPeriod - the billing period containing now. Brigades without
-// an anchor (should not happen after EnsureProSince) fall back to the
-// calendar month.
+// proAnalyticsPeriod - the period containing now. Brigades without an anchor
+// (switched on before ProSince existed) fall back to the calendar month.
 func proAnalyticsPeriod(since, now time.Time) (ProPeriod, *ProPeriod) {
 	if since.IsZero() {
 		start := proMonthStart(now)
@@ -338,7 +276,7 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 
 	// Points in time to snapshot: calendar month starts (the state at the
 	// start of a month is the state at the end of the previous one) and the
-	// billing period boundaries.
+	// period boundaries.
 	curMonth := proMonthStart(now)
 	marks := map[time.Time]bool{}
 
@@ -363,9 +301,7 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 	sortTimes(markList)
 
 	state := map[string]*proKeyState{}
-	cost := map[string]float64{} // calendar month -> cents accrued
 	snaps := map[time.Time]proSnapshot{}
-	chargedInPeriod := int64(0)
 
 	next := 0
 
@@ -379,11 +315,7 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 			next++
 		}
 
-		applyProEvent(state, cost, ev)
-
-		if ev.Type == ProEvCharged && (ev.Kind == ProChargePurchase || ev.Kind == ProChargeUpgrade) && !ev.At.Before(period.Start) {
-			chargedInPeriod += ev.Cents
-		}
+		applyProEvent(state, ev)
 	}
 
 	for next < len(markList) {
@@ -391,17 +323,8 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 		next++
 	}
 
-	// Open cost segments up to now, plus the projection of the current
-	// calendar month at the current state.
-	for _, s := range state {
-		if s.activePaid() {
-			accrueCost(cost, s.tier, s.since, curMonth.AddDate(0, 1, 0))
-		}
-	}
-
 	// ----- current state from the brigade -----
 
-	quota := uint64(db.MonthlyQuotaRemaining)
 	nowSet := map[string]bool{}
 	live := map[string]*User{}
 
@@ -419,38 +342,13 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 		id := user.UserID.String()
 		live[id] = user
 
-		if !IsValidProTier(user.ProTier) || user.IsBlocked {
+		if user.IsBlocked || user.ProSoldFor <= 0 {
 			continue
 		}
 
 		nowSet[id] = true
 		paid.Active++
 		economics.ExpectedRevenueCents += user.ProSoldFor
-
-		group := &paid.Basic
-		if user.ProTier == TierUnlim {
-			group = &paid.Unlim
-		}
-
-		group.Count++
-
-		if user.ProSoldFor > 0 {
-			group.Priced++
-			group.AverageSellingCents += user.ProSoldFor
-			paid.Priced++
-		}
-
-		// Recommendations from the live counters.
-		if user.ProTier == TierBasic && quota > 0 {
-			remaining := user.Quotas.LimitMonthlyRemaining
-
-			switch {
-			case remaining == 0:
-				recs.BasicAtLimit.IDs = append(recs.BasicAtLimit.IDs, id)
-			case remaining < quota && roundPct(int(quota-remaining), int(quota)) >= cfg.BasicHighUsagePct:
-				recs.BasicHighUsage.IDs = append(recs.BasicHighUsage.IDs, id)
-			}
-		}
 
 		last := user.Quotas.LastActivity.Total
 		if last.IsZero() {
@@ -462,12 +360,8 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 		}
 	}
 
-	for _, group := range []*ProTierGroup{&paid.Basic, &paid.Unlim} {
-		group.SharePct = roundPct(group.Count, paid.Active)
-
-		if group.Priced > 0 {
-			group.AverageSellingCents = int64(math.Round(float64(group.AverageSellingCents) / float64(group.Priced)))
-		}
+	if paid.Active > 0 {
+		paid.AverageSellingCents = int64(math.Round(float64(economics.ExpectedRevenueCents) / float64(paid.Active)))
 	}
 
 	// ----- period dynamics -----
@@ -507,14 +401,7 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 
 		renewals.RatePct = roundPct(renewals.Renewed, renewals.Eligible)
 		renewals.Status = ProRenewalsFinal
-
-		// An unpaid invoice still decides the previous period: not paying it
-		// means nobody renewed.
-		if currentUnpaidProInvoice(data) != nil {
-			renewals.Status = ProRenewalsCalculating
-		}
-
-		renewals.Good = renewals.Status == ProRenewalsFinal && renewals.RatePct >= cfg.GoodRenewalPct
+		renewals.Good = renewals.RatePct >= cfg.GoodRenewalPct
 
 		if prevPrev, ok := snaps[prevPeriod.Start]; ok && len(prevPrev.paid) > 0 {
 			kept := 0
@@ -529,12 +416,6 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 			renewals.ChangePp = &change
 		}
 	}
-
-	// ----- economics of the period -----
-
-	cycle := ProCycle{Index: period.Index, Start: period.Start, End: period.End}
-	economics.ForecastKeyCostCents = chargedInPeriod + buildProInvoice(data, events, cycle, now).TotalCents
-	economics.ForecastProfitCents = economics.ExpectedRevenueCents - economics.ForecastKeyCostCents
 
 	// ----- calendar history -----
 
@@ -553,14 +434,12 @@ func (db *BrigadeStorage) ProAnalytics(now time.Time, cfg ProAnalyticsConfig) (P
 			}
 
 			point.ExpectedCents = snap.expected
-			point.CostCents = int64(math.Round(cost[point.Month]))
-			point.ProfitCents = point.ExpectedCents - point.CostCents
 		}
 
 		result.Months = append(result.Months, point)
 	}
 
-	for _, rec := range []*ProRecommendation{&recs.NotRenewed, &recs.BasicHighUsage, &recs.BasicAtLimit, &recs.InactivePaid} {
+	for _, rec := range []*ProRecommendation{&recs.NotRenewed, &recs.InactivePaid} {
 		rec.Count = len(rec.IDs)
 	}
 

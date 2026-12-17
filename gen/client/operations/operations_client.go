@@ -63,14 +63,6 @@ type ClientService interface {
 
 	GetProAnalyticsContext(ctx context.Context, params *GetProAnalyticsParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProAnalyticsOK, error)
 
-	GetProBilling(params *GetProBillingParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProBillingOK, error)
-
-	GetProBillingContext(ctx context.Context, params *GetProBillingParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProBillingOK, error)
-
-	GetProInvoices(params *GetProInvoicesParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProInvoicesOK, error)
-
-	GetProInvoicesContext(ctx context.Context, params *GetProInvoicesParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProInvoicesOK, error)
-
 	GetUser(params *GetUserParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetUserOK, error)
 
 	GetUserContext(ctx context.Context, params *GetUserParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetUserOK, error)
@@ -91,10 +83,6 @@ type ClientService interface {
 
 	PatchUserUserIDUnblockContext(ctx context.Context, params *PatchUserUserIDUnblockParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PatchUserUserIDUnblockOK, error)
 
-	PostProInvoicesCurrentPay(params *PostProInvoicesCurrentPayParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostProInvoicesCurrentPayOK, error)
-
-	PostProInvoicesCurrentPayContext(ctx context.Context, params *PostProInvoicesCurrentPayParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostProInvoicesCurrentPayOK, error)
-
 	PostToken(params *PostTokenParams, opts ...ClientOption) (*PostTokenCreated, error)
 
 	PostTokenContext(ctx context.Context, params *PostTokenParams, opts ...ClientOption) (*PostTokenCreated, error)
@@ -102,14 +90,6 @@ type ClientService interface {
 	PostUser(params *PostUserParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserCreated, error)
 
 	PostUserContext(ctx context.Context, params *PostUserParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserCreated, error)
-
-	PostUserUserIDExtend(params *PostUserUserIDExtendParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDExtendOK, error)
-
-	PostUserUserIDExtendContext(ctx context.Context, params *PostUserUserIDExtendParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDExtendOK, error)
-
-	PostUserUserIDTier(params *PostUserUserIDTierParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDTierOK, error)
-
-	PostUserUserIDTierContext(ctx context.Context, params *PostUserUserIDTierParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDTierOK, error)
 
 	// GetMessages get messages.
 	GetMessages(params *GetMessagesParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetMessagesOK, error)
@@ -246,130 +226,6 @@ func (a *Client) GetProAnalyticsContext(ctx context.Context, params *GetProAnaly
 	//
 	// a default response is provided: fill this and return an error
 	unexpectedSuccess := result.(*GetProAnalyticsDefault)
-
-	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
-}
-
-// GetProBilling get pro billing API.
-//
-// This method does not support injected context.
-// However, timeout and opentracing contexts are honored whenever enabled.
-//
-// If you need to pass a specific context, use [Client.GetProBillingContext] instead.
-func (a *Client) GetProBilling(params *GetProBillingParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProBillingOK, error) {
-	var ctx context.Context
-	if params != nil && params.inner.ctx != nil {
-		ctx = params.inner.ctx
-	} else {
-		ctx = context.Background()
-	}
-
-	return a.GetProBillingContext(ctx, params, authInfo, opts...)
-}
-
-// GetProBillingContext get pro billing API.
-//
-// Do not use the deprecated [GetProBillingParams.Context] with this method: it would be ignored.
-func (a *Client) GetProBillingContext(ctx context.Context, params *GetProBillingParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProBillingOK, error) {
-	// NOTE: parameters are not validated before sending
-	if params == nil {
-		params = NewGetProBillingParams()
-	}
-
-	op := &runtime.ClientOperation{
-		ID:                 "GetProBilling",
-		Method:             "GET",
-		PathPattern:        "/pro/billing",
-		ProducesMediaTypes: []string{"application/json"},
-		ConsumesMediaTypes: []string{"application/json"},
-		Schemes:            []string{"http"},
-		Params:             params,
-		Reader:             &GetProBillingReader{formats: a.formats},
-		AuthInfo:           authInfo,
-		Client:             params.HTTPClient,
-	}
-
-	for _, opt := range opts {
-		opt(op)
-	}
-
-	result, err := a.transport.SubmitContext(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-
-	// only one success response has to be checked
-	success, ok := result.(*GetProBillingOK)
-	if ok {
-		return success, nil
-	}
-
-	// unexpected success response.
-	//
-	// a default response is provided: fill this and return an error
-	unexpectedSuccess := result.(*GetProBillingDefault)
-
-	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
-}
-
-// GetProInvoices get pro invoices API.
-//
-// This method does not support injected context.
-// However, timeout and opentracing contexts are honored whenever enabled.
-//
-// If you need to pass a specific context, use [Client.GetProInvoicesContext] instead.
-func (a *Client) GetProInvoices(params *GetProInvoicesParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProInvoicesOK, error) {
-	var ctx context.Context
-	if params != nil && params.inner.ctx != nil {
-		ctx = params.inner.ctx
-	} else {
-		ctx = context.Background()
-	}
-
-	return a.GetProInvoicesContext(ctx, params, authInfo, opts...)
-}
-
-// GetProInvoicesContext get pro invoices API.
-//
-// Do not use the deprecated [GetProInvoicesParams.Context] with this method: it would be ignored.
-func (a *Client) GetProInvoicesContext(ctx context.Context, params *GetProInvoicesParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*GetProInvoicesOK, error) {
-	// NOTE: parameters are not validated before sending
-	if params == nil {
-		params = NewGetProInvoicesParams()
-	}
-
-	op := &runtime.ClientOperation{
-		ID:                 "GetProInvoices",
-		Method:             "GET",
-		PathPattern:        "/pro/invoices",
-		ProducesMediaTypes: []string{"application/json"},
-		ConsumesMediaTypes: []string{"application/json"},
-		Schemes:            []string{"http"},
-		Params:             params,
-		Reader:             &GetProInvoicesReader{formats: a.formats},
-		AuthInfo:           authInfo,
-		Client:             params.HTTPClient,
-	}
-
-	for _, opt := range opts {
-		opt(op)
-	}
-
-	result, err := a.transport.SubmitContext(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-
-	// only one success response has to be checked
-	success, ok := result.(*GetProInvoicesOK)
-	if ok {
-		return success, nil
-	}
-
-	// unexpected success response.
-	//
-	// a default response is provided: fill this and return an error
-	unexpectedSuccess := result.(*GetProInvoicesDefault)
 
 	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
 }
@@ -684,68 +540,6 @@ func (a *Client) PatchUserUserIDUnblockContext(ctx context.Context, params *Patc
 	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
 }
 
-// PostProInvoicesCurrentPay post pro invoices current pay API.
-//
-// This method does not support injected context.
-// However, timeout and opentracing contexts are honored whenever enabled.
-//
-// If you need to pass a specific context, use [Client.PostProInvoicesCurrentPayContext] instead.
-func (a *Client) PostProInvoicesCurrentPay(params *PostProInvoicesCurrentPayParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostProInvoicesCurrentPayOK, error) {
-	var ctx context.Context
-	if params != nil && params.inner.ctx != nil {
-		ctx = params.inner.ctx
-	} else {
-		ctx = context.Background()
-	}
-
-	return a.PostProInvoicesCurrentPayContext(ctx, params, authInfo, opts...)
-}
-
-// PostProInvoicesCurrentPayContext post pro invoices current pay API.
-//
-// Do not use the deprecated [PostProInvoicesCurrentPayParams.Context] with this method: it would be ignored.
-func (a *Client) PostProInvoicesCurrentPayContext(ctx context.Context, params *PostProInvoicesCurrentPayParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostProInvoicesCurrentPayOK, error) {
-	// NOTE: parameters are not validated before sending
-	if params == nil {
-		params = NewPostProInvoicesCurrentPayParams()
-	}
-
-	op := &runtime.ClientOperation{
-		ID:                 "PostProInvoicesCurrentPay",
-		Method:             "POST",
-		PathPattern:        "/pro/invoices/current/pay",
-		ProducesMediaTypes: []string{"application/json"},
-		ConsumesMediaTypes: []string{"application/json"},
-		Schemes:            []string{"http"},
-		Params:             params,
-		Reader:             &PostProInvoicesCurrentPayReader{formats: a.formats},
-		AuthInfo:           authInfo,
-		Client:             params.HTTPClient,
-	}
-
-	for _, opt := range opts {
-		opt(op)
-	}
-
-	result, err := a.transport.SubmitContext(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-
-	// only one success response has to be checked
-	success, ok := result.(*PostProInvoicesCurrentPayOK)
-	if ok {
-		return success, nil
-	}
-
-	// unexpected success response.
-	//
-	// a default response is provided: fill this and return an error
-	unexpectedSuccess := result.(*PostProInvoicesCurrentPayDefault)
-
-	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
-}
-
 // PostToken post token API.
 //
 // This method does not support injected context.
@@ -865,130 +659,6 @@ func (a *Client) PostUserContext(ctx context.Context, params *PostUserParams, au
 	//
 	// a default response is provided: fill this and return an error
 	unexpectedSuccess := result.(*PostUserDefault)
-
-	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
-}
-
-// PostUserUserIDExtend post user user ID extend API.
-//
-// This method does not support injected context.
-// However, timeout and opentracing contexts are honored whenever enabled.
-//
-// If you need to pass a specific context, use [Client.PostUserUserIDExtendContext] instead.
-func (a *Client) PostUserUserIDExtend(params *PostUserUserIDExtendParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDExtendOK, error) {
-	var ctx context.Context
-	if params != nil && params.inner.ctx != nil {
-		ctx = params.inner.ctx
-	} else {
-		ctx = context.Background()
-	}
-
-	return a.PostUserUserIDExtendContext(ctx, params, authInfo, opts...)
-}
-
-// PostUserUserIDExtendContext post user user ID extend API.
-//
-// Do not use the deprecated [PostUserUserIDExtendParams.Context] with this method: it would be ignored.
-func (a *Client) PostUserUserIDExtendContext(ctx context.Context, params *PostUserUserIDExtendParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDExtendOK, error) {
-	// NOTE: parameters are not validated before sending
-	if params == nil {
-		params = NewPostUserUserIDExtendParams()
-	}
-
-	op := &runtime.ClientOperation{
-		ID:                 "PostUserUserIDExtend",
-		Method:             "POST",
-		PathPattern:        "/user/{UserID}/extend",
-		ProducesMediaTypes: []string{"application/json"},
-		ConsumesMediaTypes: []string{"application/json"},
-		Schemes:            []string{"http"},
-		Params:             params,
-		Reader:             &PostUserUserIDExtendReader{formats: a.formats},
-		AuthInfo:           authInfo,
-		Client:             params.HTTPClient,
-	}
-
-	for _, opt := range opts {
-		opt(op)
-	}
-
-	result, err := a.transport.SubmitContext(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-
-	// only one success response has to be checked
-	success, ok := result.(*PostUserUserIDExtendOK)
-	if ok {
-		return success, nil
-	}
-
-	// unexpected success response.
-	//
-	// a default response is provided: fill this and return an error
-	unexpectedSuccess := result.(*PostUserUserIDExtendDefault)
-
-	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
-}
-
-// PostUserUserIDTier post user user ID tier API.
-//
-// This method does not support injected context.
-// However, timeout and opentracing contexts are honored whenever enabled.
-//
-// If you need to pass a specific context, use [Client.PostUserUserIDTierContext] instead.
-func (a *Client) PostUserUserIDTier(params *PostUserUserIDTierParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDTierOK, error) {
-	var ctx context.Context
-	if params != nil && params.inner.ctx != nil {
-		ctx = params.inner.ctx
-	} else {
-		ctx = context.Background()
-	}
-
-	return a.PostUserUserIDTierContext(ctx, params, authInfo, opts...)
-}
-
-// PostUserUserIDTierContext post user user ID tier API.
-//
-// Do not use the deprecated [PostUserUserIDTierParams.Context] with this method: it would be ignored.
-func (a *Client) PostUserUserIDTierContext(ctx context.Context, params *PostUserUserIDTierParams, authInfo runtime.ClientAuthInfoWriter, opts ...ClientOption) (*PostUserUserIDTierOK, error) {
-	// NOTE: parameters are not validated before sending
-	if params == nil {
-		params = NewPostUserUserIDTierParams()
-	}
-
-	op := &runtime.ClientOperation{
-		ID:                 "PostUserUserIDTier",
-		Method:             "POST",
-		PathPattern:        "/user/{UserID}/tier",
-		ProducesMediaTypes: []string{"application/json"},
-		ConsumesMediaTypes: []string{"application/json"},
-		Schemes:            []string{"http"},
-		Params:             params,
-		Reader:             &PostUserUserIDTierReader{formats: a.formats},
-		AuthInfo:           authInfo,
-		Client:             params.HTTPClient,
-	}
-
-	for _, opt := range opts {
-		opt(op)
-	}
-
-	result, err := a.transport.SubmitContext(ctx, op)
-	if err != nil {
-		return nil, err
-	}
-
-	// only one success response has to be checked
-	success, ok := result.(*PostUserUserIDTierOK)
-	if ok {
-		return success, nil
-	}
-
-	// unexpected success response.
-	//
-	// a default response is provided: fill this and return an error
-	unexpectedSuccess := result.(*PostUserUserIDTierDefault)
 
 	return nil, runtime.NewAPIError("unexpected success response: content available as default response in error", unexpectedSuccess, unexpectedSuccess.Code())
 }

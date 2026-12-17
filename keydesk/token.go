@@ -15,7 +15,12 @@ import (
 // CreateToken - create JWT.
 func CreateToken(db *storage.BrigadeStorage, issuer jwtsvc.KeydeskTokenIssuer, ttlSeconds int64) func(operations.PostTokenParams) middleware.Responder {
 	return func(params operations.PostTokenParams) middleware.Responder {
-		claims := issuer.CreateTokenWithPro(time.Duration(ttlSeconds)*time.Second, db.IsVIP(), db.IsPRO())
+		pro := db.ProStatus()
+		claims := issuer.CreateTokenWithPro(time.Duration(ttlSeconds)*time.Second, db.IsVIP(), jwtsvc.ProTokenClaims{
+			Active: pro.Active,
+			State:  pro.State,
+			Until:  pro.Until,
+		})
 		// Country picks the keydesk web look; it is independent of VIP and PRO.
 		claims.Country = db.Country()
 

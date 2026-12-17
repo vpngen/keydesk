@@ -187,106 +187,6 @@ paths:
           schema:
             $ref: "#/definitions/error"
 
-  /user/{UserID}/tier:
-    post:
-      security:
-        - Bearer: [ ]
-      produces:
-        - application/json
-      parameters:
-        - type: string
-          name: UserID
-          in: path
-          required: true
-        - name: body
-          in: body
-          required: true
-          schema:
-            $ref: "#/definitions/user_pro_tier"
-      responses:
-        200:
-          description: User tier changed.
-          schema:
-            $ref: "#/definitions/user_pro_term"
-        400:
-          description: 'Invalid tier or term'
-        403:
-          description: 'You do not have necessary permissions for the resource'
-        404:
-          description: 'User not found'
-        503:
-          description: 'Maintenance'
-          schema:
-            $ref: "#/definitions/maintenance_error"
-        500:
-          description: 'Internal server error'
-        default:
-          description: error
-          schema:
-            $ref: "#/definitions/error"
-
-  /user/{UserID}/extend:
-    post:
-      security:
-        - Bearer: [ ]
-      produces:
-        - application/json
-      parameters:
-        - type: string
-          name: UserID
-          in: path
-          required: true
-        - name: body
-          in: body
-          required: true
-          schema:
-            $ref: "#/definitions/user_pro_extend"
-      responses:
-        200:
-          description: User paid period extended.
-          schema:
-            $ref: "#/definitions/user_pro_term"
-        400:
-          description: 'Invalid term or not a paid key'
-        403:
-          description: 'You do not have necessary permissions for the resource'
-        404:
-          description: 'User not found'
-        503:
-          description: 'Maintenance'
-          schema:
-            $ref: "#/definitions/maintenance_error"
-        500:
-          description: 'Internal server error'
-        default:
-          description: error
-          schema:
-            $ref: "#/definitions/error"
-
-  /pro/billing:
-    get:
-      security:
-        - Bearer: [ ]
-      produces:
-        - application/json
-      responses:
-        200:
-          description: PRO billing state.
-          schema:
-            $ref: "#/definitions/pro_billing"
-        403:
-          description: 'You do not have necessary permissions for the resource'
-        503:
-          description: 'Maintenance'
-          schema:
-            $ref: "#/definitions/maintenance_error"
-        500:
-          description: 'Internal server error'
-        default:
-          description: error
-          schema:
-            $ref: "#/definitions/error"
-
   /pro/analytics:
     get:
       security:
@@ -298,56 +198,6 @@ paths:
           description: PRO analytics folded from the ledger.
           schema:
             $ref: "#/definitions/pro_analytics"
-        403:
-          description: 'You do not have necessary permissions for the resource'
-        503:
-          description: 'Maintenance'
-          schema:
-            $ref: "#/definitions/maintenance_error"
-        500:
-          description: 'Internal server error'
-        default:
-          description: error
-          schema:
-            $ref: "#/definitions/error"
-
-  /pro/invoices:
-    get:
-      security:
-        - Bearer: [ ]
-      produces:
-        - application/json
-      responses:
-        200:
-          description: A list of PRO invoices.
-          schema:
-            type: array
-            items:
-              $ref: "#/definitions/pro_invoice"
-        403:
-          description: 'You do not have necessary permissions for the resource'
-        503:
-          description: 'Maintenance'
-          schema:
-            $ref: "#/definitions/maintenance_error"
-        500:
-          description: 'Internal server error'
-        default:
-          description: error
-          schema:
-            $ref: "#/definitions/error"
-
-  /pro/invoices/current/pay:
-    post:
-      security:
-        - Bearer: [ ]
-      produces:
-        - application/json
-      responses:
-        200:
-          description: The current invoice is paid.
-          schema:
-            $ref: "#/definitions/pro_billing"
         403:
           description: 'You do not have necessary permissions for the resource'
         503:
@@ -600,20 +450,12 @@ definitions:
         type: string
         format: date-time
         x-nullable: true
-      Tier:
-        type: string
-      PaidUntil:
-        type: string
-        format: date-time
-        x-nullable: true
       ProLabel:
         type: string
       ProNote:
         type: string
       SoldForCents:
         type: integer
-      ProBlockReason:
-        type: string
       ProConfigs:
         type: object
         additionalProperties:
@@ -633,114 +475,6 @@ definitions:
         type: integer
         minimum: 0
         x-nullable: true
-  user_pro_tier:
-    type: object
-    required:
-      - Tier
-    properties:
-      Tier:
-        type: string
-        enum:
-          - free
-          - basic
-          - unlim
-      Months:
-        type: integer
-        minimum: 1
-        maximum: 36
-      ChargedCents:
-        type: integer
-        minimum: 0
-        x-nullable: true
-  user_pro_extend:
-    type: object
-    required:
-      - Months
-    properties:
-      Months:
-        type: integer
-        minimum: 1
-        maximum: 36
-  user_pro_term:
-    type: object
-    required:
-      - Tier
-    properties:
-      Tier:
-        type: string
-      PaidUntil:
-        type: string
-        format: date-time
-        x-nullable: true
-  pro_billing:
-    type: object
-    required:
-      - State
-    properties:
-      State:
-        type: string
-        enum:
-          - paid
-          - issued
-          - overdue
-          - suspended
-      InvoiceID:
-        type: string
-      IssuedAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      DueAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      TotalCents:
-        type: integer
-      ProSince:
-        type: string
-        format: date-time
-        x-nullable: true
-      CycleIndex:
-        type: integer
-      CycleStart:
-        type: string
-        format: date-time
-        x-nullable: true
-      CycleEnd:
-        type: string
-        format: date-time
-        x-nullable: true
-      ImmediateCharges:
-        type: boolean
-      NextInvoiceAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      EstimateCents:
-        type: integer
-      EstimateKeys:
-        type: integer
-      EstimateLines:
-        type: array
-        items:
-          $ref: "#/definitions/pro_invoice_line"
-  pro_invoice_line:
-    type: object
-    required:
-      - Tier
-      - Qty
-      - AmountCents
-    properties:
-      Tier:
-        type: string
-      Qty:
-        type: integer
-      Days:
-        type: integer
-      PriceCents:
-        type: integer
-      AmountCents:
-        type: integer
   pro_analytics:
     type: object
     required:
@@ -771,14 +505,8 @@ definitions:
         type: object
         required:
           - ExpectedRevenueCents
-          - ForecastKeyCostCents
-          - ForecastProfitCents
         properties:
           ExpectedRevenueCents:
-            type: integer
-          ForecastKeyCostCents:
-            type: integer
-          ForecastProfitCents:
             type: integer
       PaidUsers:
         type: object
@@ -787,9 +515,7 @@ definitions:
           - New
           - StoppedPaying
           - NetGrowth
-          - Priced
-          - Basic
-          - Unlim
+          - AverageSellingCents
         properties:
           Active:
             type: integer
@@ -799,12 +525,8 @@ definitions:
             type: integer
           NetGrowth:
             type: integer
-          Priced:
+          AverageSellingCents:
             type: integer
-          Basic:
-            $ref: "#/definitions/pro_tier_group"
-          Unlim:
-            $ref: "#/definitions/pro_tier_group"
       Renewals:
         type: object
         required:
@@ -816,7 +538,7 @@ definitions:
         properties:
           Status:
             type: string
-            enum: [no_data, calculating, final]
+            enum: [no_data, final]
           Eligible:
             type: integer
           Renewed:
@@ -832,27 +554,18 @@ definitions:
         type: object
         required:
           - NotRenewed
-          - BasicHighUsage
-          - BasicAtLimit
           - InactivePaid
         properties:
           NotRenewed:
-            $ref: "#/definitions/pro_recommendation"
-          BasicHighUsage:
-            $ref: "#/definitions/pro_recommendation"
-          BasicAtLimit:
             $ref: "#/definitions/pro_recommendation"
           InactivePaid:
             $ref: "#/definitions/pro_recommendation"
       Thresholds:
         type: object
         required:
-          - BasicHighUsagePct
           - InactiveDays
           - GoodRenewalPct
         properties:
-          BasicHighUsagePct:
-            type: integer
           InactiveDays:
             type: integer
           GoodRenewalPct:
@@ -877,26 +590,6 @@ definitions:
               type: boolean
             ExpectedCents:
               type: integer
-            CostCents:
-              type: integer
-            ProfitCents:
-              type: integer
-  pro_tier_group:
-    type: object
-    required:
-      - Count
-      - Priced
-      - SharePct
-      - AverageSellingCents
-    properties:
-      Count:
-        type: integer
-      Priced:
-        type: integer
-      SharePct:
-        type: integer
-      AverageSellingCents:
-        type: integer
   pro_recommendation:
     type: object
     required:
@@ -908,46 +601,6 @@ definitions:
         type: array
         items:
           type: string
-  pro_invoice:
-    type: object
-    required:
-      - ID
-      - Status
-      - TotalCents
-      - KeysCount
-    properties:
-      ID:
-        type: string
-      Status:
-        type: string
-      CreatedAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      DueAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      PaidAt:
-        type: string
-        format: date-time
-        x-nullable: true
-      KeysCount:
-        type: integer
-      PeriodFrom:
-        type: string
-        format: date-time
-        x-nullable: true
-      PeriodTo:
-        type: string
-        format: date-time
-        x-nullable: true
-      Lines:
-        type: array
-        items:
-          $ref: "#/definitions/pro_invoice_line"
-      TotalCents:
-        type: integer
   stats:
     type: object
     required:

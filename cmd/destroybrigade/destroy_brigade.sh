@@ -23,6 +23,7 @@ STATS_DIR="/var/lib/vgstats"
 ROUTER_SOCKETS_DIR="/var/lib/dcapi"
 REMOVER_PATH="/opt/vgkeydesk/destroybrigade"
 REVIPER_PATH="/opt/vgkeydesk/turnon-vip"
+REPROER_PATH="/opt/vgkeydesk/turnon-pro"
 EXECUTABLE_DIR="$(realpath "$(dirname "$0")")"
 
 if [ "root" != "$(whoami)" ]; then
@@ -133,6 +134,26 @@ if test -f "${DB_DIR}/.vip" ; then
         fi
 
         rm -f "${DB_DIR}/.vip" || fatal "500" "Internal server error" "Can't remove .vip file"
+fi
+
+# PRO brigades get the same protection as VIP ones: refuse without -force,
+# otherwise switch PRO off before the keydesk unit stops (the Go remover
+# refuses a PRO brigade, which would leave the unit stopped and the brigade
+# in place).
+if test -f "${DB_DIR}/.pro" ; then
+        if [ -z "${FORCE}" ]; then
+                fatal 403 "Forbidden" "Brigade ${brigade_id} is PRO, disable PRO before destroy"
+        fi
+
+        if [ -z "${DEBUG}" ]; then
+                if id "${brigade_id}" >/dev/null 2>&1; then
+                        sudo -u "${brigade_id}" "${REPROER_PATH}" "-off" >&2 || fatal "500" "Internal server error" "Can't deproize brigade"
+                fi
+        else
+                echo "DEBUG: ${REPROER_PATH} -off -id ${brigade_id}" >&2
+        fi
+
+        rm -f "${DB_DIR}/.pro" || fatal "500" "Internal server error" "Can't remove .pro file"
 fi
 
 systemd_vgkeydesk_instance="vgkeydesk@${brigade_id}"

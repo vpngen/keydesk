@@ -501,14 +501,6 @@ type ProAnalyticsEconomics struct {
 	// expected revenue cents
 	// Required: true
 	ExpectedRevenueCents *int64 `json:"ExpectedRevenueCents"`
-
-	// forecast key cost cents
-	// Required: true
-	ForecastKeyCostCents *int64 `json:"ForecastKeyCostCents"`
-
-	// forecast profit cents
-	// Required: true
-	ForecastProfitCents *int64 `json:"ForecastProfitCents"`
 }
 
 // Validate validates this pro analytics economics
@@ -516,14 +508,6 @@ func (m *ProAnalyticsEconomics) Validate(formats strfmt.Registry) error {
 	var res []error
 
 	if err := m.validateExpectedRevenueCents(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validateForecastKeyCostCents(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validateForecastProfitCents(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -536,24 +520,6 @@ func (m *ProAnalyticsEconomics) Validate(formats strfmt.Registry) error {
 func (m *ProAnalyticsEconomics) validateExpectedRevenueCents(formats strfmt.Registry) error {
 
 	if err := validate.Required("Economics"+"."+"ExpectedRevenueCents", "body", m.ExpectedRevenueCents); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (m *ProAnalyticsEconomics) validateForecastKeyCostCents(formats strfmt.Registry) error {
-
-	if err := validate.Required("Economics"+"."+"ForecastKeyCostCents", "body", m.ForecastKeyCostCents); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (m *ProAnalyticsEconomics) validateForecastProfitCents(formats strfmt.Registry) error {
-
-	if err := validate.Required("Economics"+"."+"ForecastProfitCents", "body", m.ForecastProfitCents); err != nil {
 		return err
 	}
 
@@ -592,18 +558,12 @@ type ProAnalyticsMonthsItems0 struct {
 	// Required: true
 	Available *bool `json:"Available"`
 
-	// cost cents
-	CostCents int64 `json:"CostCents,omitempty"`
-
 	// expected cents
 	ExpectedCents int64 `json:"ExpectedCents,omitempty"`
 
 	// month
 	// Required: true
 	Month *string `json:"Month"`
-
-	// profit cents
-	ProfitCents int64 `json:"ProfitCents,omitempty"`
 
 	// reconstructed
 	Reconstructed bool `json:"Reconstructed,omitempty"`
@@ -677,9 +637,9 @@ type ProAnalyticsPaidUsers struct {
 	// Required: true
 	Active *int64 `json:"Active"`
 
-	// basic
+	// average selling cents
 	// Required: true
-	Basic *ProTierGroup `json:"Basic"`
+	AverageSellingCents *int64 `json:"AverageSellingCents"`
 
 	// net growth
 	// Required: true
@@ -689,17 +649,9 @@ type ProAnalyticsPaidUsers struct {
 	// Required: true
 	New *int64 `json:"New"`
 
-	// priced
-	// Required: true
-	Priced *int64 `json:"Priced"`
-
 	// stopped paying
 	// Required: true
 	StoppedPaying *int64 `json:"StoppedPaying"`
-
-	// unlim
-	// Required: true
-	Unlim *ProTierGroup `json:"Unlim"`
 }
 
 // Validate validates this pro analytics paid users
@@ -710,7 +662,7 @@ func (m *ProAnalyticsPaidUsers) Validate(formats strfmt.Registry) error {
 		res = append(res, err)
 	}
 
-	if err := m.validateBasic(formats); err != nil {
+	if err := m.validateAverageSellingCents(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -722,15 +674,7 @@ func (m *ProAnalyticsPaidUsers) Validate(formats strfmt.Registry) error {
 		res = append(res, err)
 	}
 
-	if err := m.validatePriced(formats); err != nil {
-		res = append(res, err)
-	}
-
 	if err := m.validateStoppedPaying(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validateUnlim(formats); err != nil {
 		res = append(res, err)
 	}
 
@@ -749,25 +693,10 @@ func (m *ProAnalyticsPaidUsers) validateActive(formats strfmt.Registry) error {
 	return nil
 }
 
-func (m *ProAnalyticsPaidUsers) validateBasic(formats strfmt.Registry) error {
+func (m *ProAnalyticsPaidUsers) validateAverageSellingCents(formats strfmt.Registry) error {
 
-	if err := validate.Required("PaidUsers"+"."+"Basic", "body", m.Basic); err != nil {
+	if err := validate.Required("PaidUsers"+"."+"AverageSellingCents", "body", m.AverageSellingCents); err != nil {
 		return err
-	}
-
-	if m.Basic != nil {
-		if err := m.Basic.Validate(formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("PaidUsers" + "." + "Basic")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("PaidUsers" + "." + "Basic")
-			}
-
-			return err
-		}
 	}
 
 	return nil
@@ -791,15 +720,6 @@ func (m *ProAnalyticsPaidUsers) validateNew(formats strfmt.Registry) error {
 	return nil
 }
 
-func (m *ProAnalyticsPaidUsers) validatePriced(formats strfmt.Registry) error {
-
-	if err := validate.Required("PaidUsers"+"."+"Priced", "body", m.Priced); err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func (m *ProAnalyticsPaidUsers) validateStoppedPaying(formats strfmt.Registry) error {
 
 	if err := validate.Required("PaidUsers"+"."+"StoppedPaying", "body", m.StoppedPaying); err != nil {
@@ -809,87 +729,8 @@ func (m *ProAnalyticsPaidUsers) validateStoppedPaying(formats strfmt.Registry) e
 	return nil
 }
 
-func (m *ProAnalyticsPaidUsers) validateUnlim(formats strfmt.Registry) error {
-
-	if err := validate.Required("PaidUsers"+"."+"Unlim", "body", m.Unlim); err != nil {
-		return err
-	}
-
-	if m.Unlim != nil {
-		if err := m.Unlim.Validate(formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("PaidUsers" + "." + "Unlim")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("PaidUsers" + "." + "Unlim")
-			}
-
-			return err
-		}
-	}
-
-	return nil
-}
-
-// ContextValidate validate this pro analytics paid users based on the context it is used
-func (m *ProAnalyticsPaidUsers) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
-	var res []error
-
-	if err := m.contextValidateBasic(ctx, formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.contextValidateUnlim(ctx, formats); err != nil {
-		res = append(res, err)
-	}
-
-	if len(res) > 0 {
-		return errors.CompositeValidationError(res...)
-	}
-	return nil
-}
-
-func (m *ProAnalyticsPaidUsers) contextValidateBasic(ctx context.Context, formats strfmt.Registry) error {
-
-	if m.Basic != nil {
-
-		if err := m.Basic.ContextValidate(ctx, formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("PaidUsers" + "." + "Basic")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("PaidUsers" + "." + "Basic")
-			}
-
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (m *ProAnalyticsPaidUsers) contextValidateUnlim(ctx context.Context, formats strfmt.Registry) error {
-
-	if m.Unlim != nil {
-
-		if err := m.Unlim.ContextValidate(ctx, formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("PaidUsers" + "." + "Unlim")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("PaidUsers" + "." + "Unlim")
-			}
-
-			return err
-		}
-	}
-
+// ContextValidate validates this pro analytics paid users based on context it is used
+func (m *ProAnalyticsPaidUsers) ContextValidate(_ context.Context, _ strfmt.Registry) error {
 	return nil
 }
 
@@ -1016,14 +857,6 @@ func (m *ProAnalyticsPeriod) UnmarshalBinary(b []byte) error {
 // swagger:model ProAnalyticsRecommendations
 type ProAnalyticsRecommendations struct {
 
-	// basic at limit
-	// Required: true
-	BasicAtLimit *ProRecommendation `json:"BasicAtLimit"`
-
-	// basic high usage
-	// Required: true
-	BasicHighUsage *ProRecommendation `json:"BasicHighUsage"`
-
 	// inactive paid
 	// Required: true
 	InactivePaid *ProRecommendation `json:"InactivePaid"`
@@ -1037,14 +870,6 @@ type ProAnalyticsRecommendations struct {
 func (m *ProAnalyticsRecommendations) Validate(formats strfmt.Registry) error {
 	var res []error
 
-	if err := m.validateBasicAtLimit(formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.validateBasicHighUsage(formats); err != nil {
-		res = append(res, err)
-	}
-
 	if err := m.validateInactivePaid(formats); err != nil {
 		res = append(res, err)
 	}
@@ -1056,54 +881,6 @@ func (m *ProAnalyticsRecommendations) Validate(formats strfmt.Registry) error {
 	if len(res) > 0 {
 		return errors.CompositeValidationError(res...)
 	}
-	return nil
-}
-
-func (m *ProAnalyticsRecommendations) validateBasicAtLimit(formats strfmt.Registry) error {
-
-	if err := validate.Required("Recommendations"+"."+"BasicAtLimit", "body", m.BasicAtLimit); err != nil {
-		return err
-	}
-
-	if m.BasicAtLimit != nil {
-		if err := m.BasicAtLimit.Validate(formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("Recommendations" + "." + "BasicAtLimit")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("Recommendations" + "." + "BasicAtLimit")
-			}
-
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (m *ProAnalyticsRecommendations) validateBasicHighUsage(formats strfmt.Registry) error {
-
-	if err := validate.Required("Recommendations"+"."+"BasicHighUsage", "body", m.BasicHighUsage); err != nil {
-		return err
-	}
-
-	if m.BasicHighUsage != nil {
-		if err := m.BasicHighUsage.Validate(formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("Recommendations" + "." + "BasicHighUsage")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("Recommendations" + "." + "BasicHighUsage")
-			}
-
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -1159,14 +936,6 @@ func (m *ProAnalyticsRecommendations) validateNotRenewed(formats strfmt.Registry
 func (m *ProAnalyticsRecommendations) ContextValidate(ctx context.Context, formats strfmt.Registry) error {
 	var res []error
 
-	if err := m.contextValidateBasicAtLimit(ctx, formats); err != nil {
-		res = append(res, err)
-	}
-
-	if err := m.contextValidateBasicHighUsage(ctx, formats); err != nil {
-		res = append(res, err)
-	}
-
 	if err := m.contextValidateInactivePaid(ctx, formats); err != nil {
 		res = append(res, err)
 	}
@@ -1178,48 +947,6 @@ func (m *ProAnalyticsRecommendations) ContextValidate(ctx context.Context, forma
 	if len(res) > 0 {
 		return errors.CompositeValidationError(res...)
 	}
-	return nil
-}
-
-func (m *ProAnalyticsRecommendations) contextValidateBasicAtLimit(ctx context.Context, formats strfmt.Registry) error {
-
-	if m.BasicAtLimit != nil {
-
-		if err := m.BasicAtLimit.ContextValidate(ctx, formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("Recommendations" + "." + "BasicAtLimit")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("Recommendations" + "." + "BasicAtLimit")
-			}
-
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (m *ProAnalyticsRecommendations) contextValidateBasicHighUsage(ctx context.Context, formats strfmt.Registry) error {
-
-	if m.BasicHighUsage != nil {
-
-		if err := m.BasicHighUsage.ContextValidate(ctx, formats); err != nil {
-			ve := new(errors.Validation)
-			if stderrors.As(err, &ve) {
-				return ve.ValidateName("Recommendations" + "." + "BasicHighUsage")
-			}
-			ce := new(errors.CompositeError)
-			if stderrors.As(err, &ce) {
-				return ce.ValidateName("Recommendations" + "." + "BasicHighUsage")
-			}
-
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -1309,7 +1036,7 @@ type ProAnalyticsRenewals struct {
 
 	// status
 	// Required: true
-	// Enum: ["no_data","calculating","final"]
+	// Enum: ["no_data","final"]
 	Status *string `json:"Status"`
 }
 
@@ -1383,7 +1110,7 @@ var proAnalyticsRenewalsTypeStatusPropEnum []any
 
 func init() {
 	var res []string
-	if err := json.Unmarshal([]byte(`["no_data","calculating","final"]`), &res); err != nil {
+	if err := json.Unmarshal([]byte(`["no_data","final"]`), &res); err != nil {
 		panic(err)
 	}
 	for _, v := range res {
@@ -1395,9 +1122,6 @@ const (
 
 	// ProAnalyticsRenewalsStatusNoData captures enum value "no_data"
 	ProAnalyticsRenewalsStatusNoData string = "no_data"
-
-	// ProAnalyticsRenewalsStatusCalculating captures enum value "calculating"
-	ProAnalyticsRenewalsStatusCalculating string = "calculating"
 
 	// ProAnalyticsRenewalsStatusFinal captures enum value "final"
 	ProAnalyticsRenewalsStatusFinal string = "final"
@@ -1453,10 +1177,6 @@ func (m *ProAnalyticsRenewals) UnmarshalBinary(b []byte) error {
 // swagger:model ProAnalyticsThresholds
 type ProAnalyticsThresholds struct {
 
-	// basic high usage pct
-	// Required: true
-	BasicHighUsagePct *int64 `json:"BasicHighUsagePct"`
-
 	// good renewal pct
 	// Required: true
 	GoodRenewalPct *int64 `json:"GoodRenewalPct"`
@@ -1470,10 +1190,6 @@ type ProAnalyticsThresholds struct {
 func (m *ProAnalyticsThresholds) Validate(formats strfmt.Registry) error {
 	var res []error
 
-	if err := m.validateBasicHighUsagePct(formats); err != nil {
-		res = append(res, err)
-	}
-
 	if err := m.validateGoodRenewalPct(formats); err != nil {
 		res = append(res, err)
 	}
@@ -1485,15 +1201,6 @@ func (m *ProAnalyticsThresholds) Validate(formats strfmt.Registry) error {
 	if len(res) > 0 {
 		return errors.CompositeValidationError(res...)
 	}
-	return nil
-}
-
-func (m *ProAnalyticsThresholds) validateBasicHighUsagePct(formats strfmt.Registry) error {
-
-	if err := validate.Required("Thresholds"+"."+"BasicHighUsagePct", "body", m.BasicHighUsagePct); err != nil {
-		return err
-	}
-
 	return nil
 }
 

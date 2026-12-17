@@ -98,7 +98,7 @@ func AddUser(db *storage.BrigadeStorage, params operations.PostUserParams, princ
 			fmt.Fprintf(os.Stderr, "save pro configs: %s: %s\n", user.ID, err)
 		}
 
-		logProLedger(db, storage.ProLedgerEvent{Type: storage.ProEvKeyCreated, UserID: user.ID.String(), Tier: "free"})
+		logProLedger(db, storage.ProLedgerEvent{Type: storage.ProEvKeyCreated, UserID: user.ID.String()})
 	}
 
 	return operations.NewPostUserCreated().WithPayload(confJson)
@@ -441,12 +441,12 @@ func addUser(
 
 // DelUserUserID - delete user by UserID.
 func DelUserUserID(db *storage.BrigadeStorage, params operations.DeleteUserUserIDParams, principal interface{}) middleware.Responder {
-	// PRO ledger: the key vanishes from brigade.json, so capture its tier and
-	// price before deleting (analytics counts it as «stopped paying»).
+	// PRO ledger: the key vanishes from brigade.json, so capture its price
+	// before deleting (analytics counts it as «stopped paying»).
 	var deleted *storage.ProLedgerEvent
 	if db.IsPRO() {
-		if sold, tier, _, err := db.ProSoldAndTier(params.UserID); err == nil {
-			deleted = &storage.ProLedgerEvent{Type: storage.ProEvDeleted, UserID: params.UserID, Tier: proTierAPIValue(tier), HadPrice: sold > 0, Cents: sold}
+		if sold, err := db.ProSold(params.UserID); err == nil {
+			deleted = &storage.ProLedgerEvent{Type: storage.ProEvDeleted, UserID: params.UserID, HadPrice: sold > 0, Cents: sold}
 		}
 	}
 
@@ -569,18 +569,12 @@ func GetUsers(db *storage.BrigadeStorage, params operations.GetUserParams, princ
 			apiUsers[i].BlockedAt = conv.DateTime(strfmt.DateTime(user.BlockedAt))
 		}
 
-		// PRO per-key attributes; zero values on free/VIP brigades keep the
-		// response shape unchanged (all fields are omitempty).
-		apiUsers[i].Tier = user.ProTier
+		// PRO per-key annotations and access strings; zero values on free/VIP
+		// brigades keep the response shape unchanged (all fields are omitempty).
 		apiUsers[i].ProLabel = user.ProLabel
 		apiUsers[i].ProNote = user.ProNote
 		apiUsers[i].SoldForCents = user.ProSoldFor
-		apiUsers[i].ProBlockReason = user.ProBlockReason
 		apiUsers[i].ProConfigs = user.ProConfigs
-
-		if !user.ProPaidUntil.IsZero() {
-			apiUsers[i].PaidUntil = (*strfmt.DateTime)(&user.ProPaidUntil)
-		}
 
 		if !user.Quotas.ThrottlingTill.IsZero() {
 			apiUsers[i].ThrottlingTill = (*strfmt.DateTime)(&user.Quotas.ThrottlingTill)

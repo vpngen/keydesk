@@ -1,6 +1,8 @@
 #!/bin/sh
 
 ### Turn on/off PRO for brigadier
+### Options from the realm: -id <brigade_id> [-state trial|paid|expired|cancelled] [-until <RFC3339|YYYY-MM-DD>]
+### and -on | -off appended by the dispatcher (proon / prooff).
 
 # [ ${FLOCKER} != $0 ] && exec env FLOCKER="$0" flock -e "$0" "$0" $@ ||
 spinlock="${TMPDIR:-/tmp}/vgbrigade.spinlock"
@@ -44,7 +46,7 @@ EOF
 printdef () {
         msg="$1"
 
-        echo "Usage: $0 -id <brigabe_id_encoded>" >&2
+        echo "Usage: $0 -id <brigabe_id_encoded> [-state <state>] [-until <time>] -on|-off" >&2
         echo "  +debug: -d <db_dir>" >&2
         
         fatal "400" "Bad request" "${msg}"
@@ -72,11 +74,32 @@ while [ "$#" -gt 0 ]; do
                 action="$1"
                 shift 1
                 ;;
+        -state)
+                state="$2"
+                shift 2
+                ;;
+        -until)
+                until="$2"
+                shift 2
+                ;;
         *)
                 printdef "Unknown option: $1"
                 ;;
         esac
 done
+
+if [ -z "${action}" ]; then
+        printdef "Action -on or -off is required"
+fi
+
+# Arguments for the Go tool: the action plus the optional state and period end.
+set -- "${action}"
+if [ -n "${state}" ]; then
+        set -- "$@" -state "${state}"
+fi
+if [ -n "${until}" ]; then
+        set -- "$@" -until "${until}"
+fi
 
 
 if [ -z "${brigade_id}" ]; then
@@ -96,17 +119,17 @@ if [ -d "${DB_DIR}" ]; then
 
         if [ -z "${DEBUG}" ]; then
                 if id "${brigade_id}" >/dev/null 2>&1; then
-                        sudo -u "${brigade_id}" "${EXECUTABLE_PATH}" "${action}" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
+                        sudo -u "${brigade_id}" "${EXECUTABLE_PATH}" "$@" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
                 fi
         else
                 SOURCE_DIR="$(realpath "$(realpath "$(dirname "$0")")")"
         
                 if [ -x "${EXECUTABLE_PATH}" ]; then
                         # shellcheck disable=SC2086
-                        "${EXECUTABLE_PATH}" -id "${brigade_id}" -d "${DB_DIR}" "${action}" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
+                        "${EXECUTABLE_PATH}" -id "${brigade_id}" -d "${DB_DIR}" "$@" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
                 elif [ -s "${SOURCE_DIR}/main.go" ]; then
                         # shellcheck disable=SC2086
-                        go run "${SOURCE_DIR}/" -id "${brigade_id}" -d "${DB_DIR}" "${action}" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
+                        go run "${SOURCE_DIR}/" -id "${brigade_id}" -d "${DB_DIR}" "$@" >&2 || fatal "500" "Internal server error" "Can't proize brigade"
                 else 
                         echo "ERROR: Can't find ${EXECUTABLE_PATH} or ${SOURCE_DIR}/main.go" >&2
         

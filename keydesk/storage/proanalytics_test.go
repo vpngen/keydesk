@@ -34,56 +34,41 @@ func analyticsBrigade(t *testing.T, data *Brigade, events []ProLedgerEvent) *Bri
 	return db
 }
 
-func ptrTime(t time.Time) *time.Time { return &t }
-
 func TestProAnalyticsPeriodNumbers(t *testing.T) {
 	since := d(2026, time.August, 4)
-	now := d(2026, time.September, 20) // cycle 1: Sep 4 .. Oct 4
-	quota := uint64(100 * 1024 * 1024 * 1024)
+	now := d(2026, time.September, 20) // period 1: Sep 4 .. Oct 4
 
 	a, b, c, dd := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
 	users := []*User{
 		{UserID: uuid.New(), IsBrigadier: true},
-		// A: Basic since Aug 10, priced, prepaid to Sep 10, active yesterday, 90% of the quota used.
-		{UserID: a, ProTier: TierBasic, ProTierSetAt: d(2026, time.August, 10), ProPaidUntil: d(2026, time.September, 10), ProSoldFor: 300, CreatedAt: d(2026, time.August, 10),
-			Quotas: Quota{LimitMonthlyRemaining: quota / 10, LastActivity: LastActivityPoints{Total: d(2026, time.September, 19)}}},
-		// B: was Unlim, switched to Free on Sep 10 (price stays on the key).
-		{UserID: b, ProSoldFor: 600, CreatedAt: d(2026, time.August, 15), Quotas: Quota{LimitMonthlyRemaining: quota}},
-		// C: Basic created Sep 12 (new this period), never connected yet.
-		{UserID: c, ProTier: TierBasic, ProTierSetAt: d(2026, time.September, 12), ProSoldFor: 400, CreatedAt: d(2026, time.September, 12), Quotas: Quota{LimitMonthlyRemaining: quota}},
-		// D: Basic since Sep 1 without a price, quota exhausted, last seen Sep 1.
-		{UserID: dd, ProTier: TierBasic, ProTierSetAt: d(2026, time.September, 1), ProPaidUntil: d(2026, time.October, 1), CreatedAt: d(2026, time.August, 20),
-			Quotas: Quota{LimitMonthlyRemaining: 0, LastActivity: LastActivityPoints{Total: d(2026, time.September, 1)}}},
+		// A: priced 300 since Aug 10, active yesterday.
+		{UserID: a, ProSoldFor: 300, CreatedAt: d(2026, time.August, 10), Quotas: Quota{LastActivity: LastActivityPoints{Total: d(2026, time.September, 19)}}},
+		// B: priced 600 in August, price cleared on Sep 10 (stopped paying).
+		{UserID: b, CreatedAt: d(2026, time.August, 15)},
+		// C: created and priced 400 on Sep 12 (new this period), never connected yet.
+		{UserID: c, ProSoldFor: 400, CreatedAt: d(2026, time.September, 12)},
+		// D: priced 500 on Sep 1 (before the period), last seen Sep 1 (inactive).
+		{UserID: dd, ProSoldFor: 500, CreatedAt: d(2026, time.August, 20), Quotas: Quota{LastActivity: LastActivityPoints{Total: d(2026, time.September, 1)}}},
 	}
 
-	ev := func(at time.Time, typ, id, tier string, backfilled bool) ProLedgerEvent {
-		return ProLedgerEvent{At: at, Type: typ, UserID: id, Tier: tier, Backfilled: backfilled}
-	}
-
-	charge := func(at time.Time, id, tier string, cents int64, backfilled bool) ProLedgerEvent {
-		return ProLedgerEvent{At: at, Type: ProEvCharged, UserID: id, Tier: tier, Kind: ProChargePurchase, Cents: cents, PeriodFrom: ptrTime(at), PeriodTo: ptrTime(at.AddDate(0, 1, 0)), Backfilled: backfilled}
+	ev := func(at time.Time, typ, id string, cents int64, backfilled bool) ProLedgerEvent {
+		return ProLedgerEvent{At: at, Type: typ, UserID: id, Cents: cents, Backfilled: backfilled}
 	}
 
 	events := []ProLedgerEvent{
-		ev(d(2026, time.August, 10), ProEvKeyCreated, a.String(), "free", true),
-		ev(d(2026, time.August, 10), ProEvTierChanged, a.String(), TierBasic, true),
-		charge(d(2026, time.August, 10), a.String(), TierBasic, 200, true),
-		{At: d(2026, time.August, 10), Type: ProEvPriceSet, UserID: a.String(), Cents: 300, Backfilled: true},
-		ev(d(2026, time.August, 15), ProEvKeyCreated, b.String(), "free", true),
-		ev(d(2026, time.August, 15), ProEvTierChanged, b.String(), TierUnlim, true),
-		charge(d(2026, time.August, 15), b.String(), TierUnlim, 500, true),
-		{At: d(2026, time.August, 15), Type: ProEvPriceSet, UserID: b.String(), Cents: 600, Backfilled: true},
-		ev(d(2026, time.August, 20), ProEvKeyCreated, dd.String(), "free", true),
-		ev(d(2026, time.September, 1), ProEvTierChanged, dd.String(), TierBasic, false),
-		charge(d(2026, time.September, 1), dd.String(), TierBasic, 200, false),
-		ev(d(2026, time.September, 10), ProEvTierChanged, b.String(), "free", false),
-		ev(d(2026, time.September, 12), ProEvKeyCreated, c.String(), "free", false),
-		ev(d(2026, time.September, 12), ProEvTierChanged, c.String(), TierBasic, false),
-		{At: d(2026, time.September, 12), Type: ProEvPriceSet, UserID: c.String(), Cents: 400, Backfilled: false},
+		ev(d(2026, time.August, 10), ProEvKeyCreated, a.String(), 0, true),
+		ev(d(2026, time.August, 10), ProEvPriceSet, a.String(), 300, true),
+		ev(d(2026, time.August, 15), ProEvKeyCreated, b.String(), 0, true),
+		ev(d(2026, time.August, 15), ProEvPriceSet, b.String(), 600, true),
+		ev(d(2026, time.August, 20), ProEvKeyCreated, dd.String(), 0, true),
+		ev(d(2026, time.September, 1), ProEvPriceSet, dd.String(), 500, false),
+		ev(d(2026, time.September, 10), ProEvPriceCleared, b.String(), 0, false),
+		ev(d(2026, time.September, 12), ProEvKeyCreated, c.String(), 0, false),
+		ev(d(2026, time.September, 12), ProEvPriceSet, c.String(), 400, false),
 	}
 
-	db := analyticsBrigade(t, &Brigade{PRO: 1, ProSince: since, Users: users}, events)
+	db := analyticsBrigade(t, &Brigade{PRO: 1, ProState: ProStatePaid, ProSince: since, Users: users}, events)
 
 	res, err := db.ProAnalytics(now, DefaultProAnalyticsConfig())
 	if err != nil {
@@ -94,21 +79,17 @@ func TestProAnalyticsPeriodNumbers(t *testing.T) {
 		t.Fatalf("period %+v", res.Period)
 	}
 
+	// Paying now: A, C, D. New: C. Stopped: B. Average (300+400+500)/3.
 	p := res.PaidUsers
-	if p.Active != 3 || p.Priced != 2 || p.New != 1 || p.StoppedPaying != 1 || p.NetGrowth != 0 {
+	if p.Active != 3 || p.New != 1 || p.StoppedPaying != 1 || p.NetGrowth != 0 || p.AverageSellingCents != 400 {
 		t.Fatalf("paid users %+v", p)
 	}
 
-	if p.Basic.Count != 3 || p.Basic.Priced != 2 || p.Basic.AverageSellingCents != 350 || p.Basic.SharePct != 100 || p.Unlim.Count != 0 {
-		t.Fatalf("groups basic %+v unlim %+v", p.Basic, p.Unlim)
+	if res.Economics.ExpectedRevenueCents != 1200 {
+		t.Fatalf("economics %+v", res.Economics)
 	}
 
-	e := res.Economics
-	// Cycle Sep 4 .. Oct 4 (30 days): A from Sep 10 (24 d) = 160, C from Sep 12 (22 d) = 147, D from Oct 1 (3 d) = 20.
-	if e.ExpectedRevenueCents != 700 || e.ForecastKeyCostCents != 327 || e.ForecastProfitCents != 373 {
-		t.Fatalf("economics %+v", e)
-	}
-
+	// Paying at the period start (Sep 4): A, B, D. Still paying: A, D.
 	r := res.Renewals
 	if r.Status != ProRenewalsFinal || r.Eligible != 3 || r.Renewed != 2 || r.RatePct != 67 || r.Good || r.ChangePp != nil {
 		t.Fatalf("renewals %+v", r)
@@ -117,14 +98,6 @@ func TestProAnalyticsPeriodNumbers(t *testing.T) {
 	rc := res.Recommendations
 	if rc.NotRenewed.Count != 1 || rc.NotRenewed.IDs[0] != b.String() {
 		t.Fatalf("not renewed %+v", rc.NotRenewed)
-	}
-
-	if rc.BasicHighUsage.Count != 1 || rc.BasicHighUsage.IDs[0] != a.String() {
-		t.Fatalf("high usage %+v", rc.BasicHighUsage)
-	}
-
-	if rc.BasicAtLimit.Count != 1 || rc.BasicAtLimit.IDs[0] != dd.String() {
-		t.Fatalf("at limit %+v", rc.BasicAtLimit)
 	}
 
 	if rc.InactivePaid.Count != 1 || rc.InactivePaid.IDs[0] != dd.String() {
@@ -140,29 +113,27 @@ func TestProAnalyticsPeriodNumbers(t *testing.T) {
 		byMonth[m.Month] = m
 	}
 
-	// July: nothing known. August: A 300 + B 600 expected at month end; cost
-	// A 21.5/31 × 200 + B 16.5/31 × 500 = 405. September (projected to the
-	// month end): expected as of now; cost A 200 + B 9.5/30 × 500 + D 29.5/30
-	// × 200 + C 18.5/30 × 200 = 678.
+	// July: nothing known. August: A 300 + B 600 at month end, fully before
+	// the live ledger. September: as of now.
 	if byMonth["2026-07"].Available {
 		t.Fatalf("july %+v", byMonth["2026-07"])
 	}
 
-	if aug := byMonth["2026-08"]; !aug.Available || !aug.Reconstructed || aug.ExpectedCents != 900 || aug.CostCents != 405 || aug.ProfitCents != 495 {
+	if aug := byMonth["2026-08"]; !aug.Available || !aug.Reconstructed || aug.ExpectedCents != 900 {
 		t.Fatalf("august %+v", aug)
 	}
 
-	if sep := byMonth["2026-09"]; !sep.Available || sep.Reconstructed || sep.ExpectedCents != 700 || sep.CostCents != 678 || sep.ProfitCents != 22 {
+	if sep := byMonth["2026-09"]; !sep.Available || sep.Reconstructed || sep.ExpectedCents != 1200 {
 		t.Fatalf("september %+v", sep)
 	}
 }
 
 func TestProAnalyticsRenewalStates(t *testing.T) {
 	id := uuid.New()
-	user := &User{UserID: id, ProTier: TierBasic, ProTierSetAt: d(2026, time.September, 15), ProSoldFor: 300, CreatedAt: d(2026, time.September, 15)}
+	user := &User{UserID: id, ProSoldFor: 300, CreatedAt: d(2026, time.September, 15), Quotas: Quota{LastActivity: LastActivityPoints{Total: d(2026, time.October, 19)}}}
 	events := []ProLedgerEvent{
-		{At: d(2026, time.September, 15), Type: ProEvKeyCreated, UserID: id.String(), Tier: "free"},
-		{At: d(2026, time.September, 15), Type: ProEvTierChanged, UserID: id.String(), Tier: TierBasic},
+		{At: d(2026, time.September, 15), Type: ProEvKeyCreated, UserID: id.String()},
+		{At: d(2026, time.September, 15), Type: ProEvPriceSet, UserID: id.String(), Cents: 300},
 	}
 
 	// First period: nothing to renew yet.
@@ -173,30 +144,22 @@ func TestProAnalyticsRenewalStates(t *testing.T) {
 		t.Fatalf("first period: %+v err %v", res.Renewals, err)
 	}
 
-	// Second period with the invoice still payable: calculating.
-	invoice := ProInvoice{ID: "2026-10-15", Status: ProBillingIssued, DueAt: d(2026, time.October, 22)}
-	db = analyticsBrigade(t, &Brigade{PRO: 1, ProSince: d(2026, time.September, 15), ProBillingState: ProBillingIssued, ProInvoices: []ProInvoice{invoice}, Users: []*User{user}}, events)
-
+	// Second period: the key kept its price, so it renewed.
 	res, err = db.ProAnalytics(d(2026, time.October, 20), DefaultProAnalyticsConfig())
-	if err != nil || res.Renewals.Status != ProRenewalsCalculating || res.Renewals.Eligible != 1 || res.Renewals.Renewed != 1 {
-		t.Fatalf("calculating: %+v err %v", res.Renewals, err)
+	if err != nil || res.Renewals.Status != ProRenewalsFinal || res.Renewals.Eligible != 1 || res.Renewals.RatePct != 100 || !res.Renewals.Good {
+		t.Fatalf("final: %+v err %v", res.Renewals, err)
 	}
 
-	// Paid: final and good.
-	invoice.Status = "paid"
-	db = analyticsBrigade(t, &Brigade{PRO: 1, ProSince: d(2026, time.September, 15), ProInvoices: []ProInvoice{invoice}, Users: []*User{user}}, events)
-
-	res, err = db.ProAnalytics(d(2026, time.October, 20), DefaultProAnalyticsConfig())
-	if err != nil || res.Renewals.Status != ProRenewalsFinal || res.Renewals.RatePct != 100 || !res.Renewals.Good {
-		t.Fatalf("final: %+v err %v", res.Renewals, err)
+	if res.PaidUsers.New != 0 || res.Recommendations.InactivePaid.Count != 0 {
+		t.Fatalf("second period: %+v %+v", res.PaidUsers, res.Recommendations)
 	}
 }
 
 func TestProAnalyticsConfigFromEnv(t *testing.T) {
-	env := map[string]string{ProAnalyticsEnvInactive: "30", ProAnalyticsEnvHighUsage: "abc", ProAnalyticsEnvGoodRenewal: "0"}
+	env := map[string]string{ProAnalyticsEnvInactive: "30", ProAnalyticsEnvGoodRenewal: "0"}
 
 	cfg := ProAnalyticsConfigFromEnv(func(k string) string { return env[k] })
-	if cfg.InactiveDays != 30 || cfg.BasicHighUsagePct != 80 || cfg.GoodRenewalPct != 75 {
+	if cfg.InactiveDays != 30 || cfg.GoodRenewalPct != 75 {
 		t.Fatalf("config %+v", cfg)
 	}
 }

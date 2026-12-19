@@ -3,6 +3,7 @@ package keydesk
 import (
 	"encoding/base64"
 	"encoding/json"
+	"github.com/vpngen/keydesk/keydesk/storage"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,7 +63,7 @@ func TestSocketKeys(t *testing.T) {
 
 	proOn := true
 	src := NewSocketKeysSource(issuer, products, partner.URL, partner.Client())
-	h := SocketKeysMiddleware(SocketKeysHandler(src, authorizer, func() bool { return proOn }))(http.NotFoundHandler())
+	h := SocketKeysMiddleware(SocketKeysHandler(src, authorizer, func() bool { return proOn }, nil))(http.NotFoundHandler())
 
 	browserToken, err := issuer.Sign(issuer.CreateToken(time.Minute, false))
 	if err != nil {
@@ -123,5 +124,99 @@ func TestSocketKeys(t *testing.T) {
 	t.Setenv("PRO_PRODUCT_BASIC", " A1 , b2 ")
 	if p := ProKeyProductsFromEnv(); p["a1"] != "basic" || p["b2"] != "basic" || p["6483dac0-72a3-43b5-9e9b-85e55ed19bdb"] != "" || p["ad5de1de-b48f-474a-9987-7bb567f38418"] != "unlim" {
 		t.Fatalf("env products: %v", p)
+	}
+}
+
+type fakeNetworkMeta struct {
+	labels map[string]storage.ProNetworkKeyMeta
+}
+
+func (f *fakeNetworkMeta) ProNetworkKeysMeta() (map[string]storage.ProNetworkKeyMeta, error) {
+	return f.labels, nil
+}
+
+func (f *fakeNetworkMeta) UpdateProNetworkKeyMeta(id string, upd storage.NetworkKeyMetaUpdate) error {
+	m := f.labels[id]
+	if upd.Label != nil {
+		m.Label = *upd.Label
+	}
+	if m == (storage.ProNetworkKeyMeta{}) {
+		delete(f.labels, id)
+	} else {
+		f.labels[id] = m
+	}
+	return nil
+}
+
+// PATCH /pro/network-keys/{id} names one of the brigade's keys; GET returns
+// the label; foreign ids, long labels and bodies without a label are refused.
+func TestSocketKeysRename(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	subject := "cd786657-0ba6-4ca8-bca9-4040b6788228"
+
+	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"result":"success","data":[
+		 {"user_id":"` + subject + `","good_id":"k1","good_content":"https://s3/g19n.html?search=aaa","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"}]}`))
+	}))
+	defer partner.Close()
+
+	opts := jwtsvc.KeydeskTokenOptions{Issuer: "keydesk", Subject: subject, Audience: []string{"keydesk", "socket"},
+		SigningMethod: jwt.SigningMethodHS256, VipURL: "vip.example"}
+	issuer := jwtsvc.NewKeydeskTokenIssuer(secret, "random", opts)
+	authorizer := jwtsvc.NewKeydeskTokenAuthorizer(secret, opts)
+
+	t.Setenv("PRO_PRODUCT_BASIC", "")
+	t.Setenv("PRO_PRODUCT_UNLIM", "")
+
+	meta := &fakeNetworkMeta{labels: map[string]storage.ProNetworkKeyMeta{}}
+	src := NewSocketKeysSource(issuer, ProKeyProductsFromEnv(), partner.URL, partner.Client())
+	h := SocketKeysMiddleware(SocketKeysHandler(src, authorizer, func() bool { return true }, meta))(http.NotFoundHandler())
+
+	token, err := issuer.Sign(issuer.CreateToken(time.Minute, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":"  Офис, роутер "}`); rec.Code != http.StatusOK {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
+	}
+	if meta.labels["k1"].Label != "Офис, роутер" {
+		t.Fatalf("label stored: %+v", meta.labels)
+	}
+
+	rec := call(http.MethodGet, SocketKeysPath, "")
+	var answer socketKeysAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || len(answer.Keys) != 1 || answer.Keys[0].Label != "Офис, роутер" {
+		t.Fatalf("GET with label: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+
+	if rec := call(http.MethodPatch, SocketKeysPath+"/nope", `{"label":"x"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign id: %d", rec.Code)
+	}
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"note":"x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no label: %d", rec.Code)
+	}
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":"`+strings.Repeat("я", 61)+`"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("long label: %d", rec.Code)
+	}
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":""}`); rec.Code != http.StatusOK || len(meta.labels) != 0 {
+		t.Fatalf("clear: %d %+v", rec.Code, meta.labels)
+	}
+	// Without a meta store PATCH is not routed to a write.
+	h2 := SocketKeysMiddleware(SocketKeysHandler(src, authorizer, func() bool { return true }, nil))(http.NotFoundHandler())
+	req := httptest.NewRequest(http.MethodPatch, SocketKeysPath+"/k1", strings.NewReader(`{"label":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec2 := httptest.NewRecorder()
+	h2.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("nil meta PATCH: %d", rec2.Code)
 	}
 }

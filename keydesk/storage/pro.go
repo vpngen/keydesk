@@ -260,3 +260,72 @@ func findUserByID(data *Brigade, id string) *User {
 
 	return nil
 }
+
+// ProNetworkKeyMeta - the brigadier's own annotations of a PRO network key
+// (a partner good). The key itself lives at the partner and is listed by
+// GET /pro/network-keys; the node only remembers what the brigadier called it.
+type ProNetworkKeyMeta struct {
+	Label string `json:"label,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// NetworkKeyMetaUpdate - partial update; nil fields are left untouched.
+type NetworkKeyMetaUpdate struct {
+	Label *string
+	Note  *string
+}
+
+// ProNetworkKeysMeta - all annotations of the PRO network keys, by good id.
+func (db *BrigadeStorage) ProNetworkKeysMeta() (map[string]ProNetworkKeyMeta, error) {
+	f, data, err := db.openWithReading()
+	if err != nil {
+		return nil, fmt.Errorf("db: %w", err)
+	}
+
+	defer f.Close()
+
+	out := make(map[string]ProNetworkKeyMeta, len(data.ProNetworkKeys))
+	for id, meta := range data.ProNetworkKeys {
+		out[id] = meta
+	}
+
+	return out, nil
+}
+
+// UpdateProNetworkKeyMeta - set the label / note of a PRO network key; an
+// entry with nothing left is removed. The caller checks that the good id is
+// one of the brigade's keys.
+func (db *BrigadeStorage) UpdateProNetworkKeyMeta(goodID string, upd NetworkKeyMetaUpdate) error {
+	f, data, err := db.openWithReading()
+	if err != nil {
+		return fmt.Errorf("db: %w", err)
+	}
+
+	defer f.Close()
+
+	if data.ProNetworkKeys == nil {
+		data.ProNetworkKeys = map[string]ProNetworkKeyMeta{}
+	}
+
+	meta := data.ProNetworkKeys[goodID]
+
+	if upd.Label != nil {
+		meta.Label = *upd.Label
+	}
+
+	if upd.Note != nil {
+		meta.Note = *upd.Note
+	}
+
+	if meta == (ProNetworkKeyMeta{}) {
+		delete(data.ProNetworkKeys, goodID)
+	} else {
+		data.ProNetworkKeys[goodID] = meta
+	}
+
+	if err := commitBrigade(f, data); err != nil {
+		return fmt.Errorf("save: %w", err)
+	}
+
+	return nil
+}

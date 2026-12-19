@@ -438,6 +438,7 @@ func initSwaggerAPI(
 		keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil),
 		authorizer,
 		func() bool { return db.ProStatus().Active },
+		db,
 	))(handler)
 	handler = maintenanceMiddlewareBuilder(
 		"/.maintenance",

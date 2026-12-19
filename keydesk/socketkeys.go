@@ -14,12 +14,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/vpngen/keydesk/keydesk/storage"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	jwtsvc "github.com/vpngen/keydesk/pkg/jwt"
 )
@@ -76,6 +78,7 @@ type SocketKey struct {
 	ProductID string `json:"product_id"`           //
 	ExpiresAt string `json:"expires_at,omitempty"` // RFC 3339, when the partner gives one
 	Content   string `json:"content"`              // good_content: the key page link, as the VIP cards get it
+	Label     string `json:"label,omitempty"`      // the brigadier's own name, from the node
 }
 
 type socketKeysAnswer struct {
@@ -200,13 +203,40 @@ func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
 	return keys, nil
 }
 
-// SocketKeysHandler serves GET /pro/network-keys: the bearer must be a valid
-// keydesk token (the same check as the swagger API), PRO must be on
-// (proActive), the answer is {"keys":[...]}.
-func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, proActive func() bool) http.Handler {
+// NetworkKeyMetaStore - where the brigadier's names of the PRO network keys
+// live (storage.BrigadeStorage in production).
+type NetworkKeyMetaStore interface {
+	ProNetworkKeysMeta() (map[string]storage.ProNetworkKeyMeta, error)
+	UpdateProNetworkKeyMeta(goodID string, upd storage.NetworkKeyMetaUpdate) error
+}
+
+// MaxNetworkKeyLabel - label length limit in runes, the same as the web's
+// PRO_LIMITS.name for node keys.
+const MaxNetworkKeyLabel = 60
+
+type networkKeyPatch struct {
+	Label *string `json:"label"`
+}
+
+// SocketKeysHandler serves the PRO network keys:
+//
+//	GET   /pro/network-keys        {"keys":[...]} with the brigadier's labels merged in
+//	PATCH /pro/network-keys/{id}   {"label":"..."} renames one of the brigade's keys
+//
+// The bearer must be a valid keydesk token (the same check as the swagger
+// API) and PRO must be on (proActive). A nil meta store serves GET only.
+func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, proActive func() bool, meta NetworkKeyMetaStore) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
+		patchID := ""
+		if rest, ok := strings.CutPrefix(r.URL.Path, SocketKeysPath+"/"); ok {
+			patchID = strings.Trim(rest, "/")
+		}
+
+		switch {
+		case r.Method == http.MethodGet && patchID == "":
+		case r.Method == http.MethodPatch && patchID != "" && meta != nil:
+		default:
+			w.Header().Set("Allow", "GET, PATCH")
 			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 
 			return
@@ -239,6 +269,23 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 			return
 		}
 
+		if patchID != "" {
+			renameNetworkKey(w, r, keys, patchID, meta)
+
+			return
+		}
+
+		if meta != nil {
+			labels, err := meta.ProNetworkKeysMeta()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "socket keys: meta: %s\n", err)
+			}
+
+			for i := range keys {
+				keys[i].Label = labels[keys[i].ID].Label
+			}
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 
@@ -248,12 +295,60 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 	})
 }
 
+// renameNetworkKey stores the label of one of the brigade's keys: the id must
+// be in the partner's current list (no annotations of foreign goods), the
+// label is trimmed and capped at MaxNetworkKeyLabel runes, empty clears it.
+func renameNetworkKey(w http.ResponseWriter, r *http.Request, keys []SocketKey, id string, meta NetworkKeyMetaStore) {
+	known := false
+	for _, k := range keys {
+		if k.ID == id {
+			known = true
+
+			break
+		}
+	}
+
+	if !known {
+		http.Error(w, "no such key", http.StatusNotFound)
+
+		return
+	}
+
+	var patch networkKeyPatch
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&patch); err != nil || patch.Label == nil {
+		http.Error(w, "label required", http.StatusBadRequest)
+
+		return
+	}
+
+	label := strings.TrimSpace(*patch.Label)
+	if utf8.RuneCountInString(label) > MaxNetworkKeyLabel {
+		http.Error(w, "label too long", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := meta.UpdateProNetworkKeyMeta(id, storage.NetworkKeyMetaUpdate{Label: &label}); err != nil {
+		fmt.Fprintf(os.Stderr, "socket keys: rename %s: %s\n", id, err)
+		http.Error(w, "cannot save", http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+
+	if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "label": label}); err != nil {
+		fmt.Fprintf(os.Stderr, "socket keys: encode: %s\n", err)
+	}
+}
+
 // SocketKeysMiddleware routes GET /pro/network-keys to the handler and leaves
 // everything else to the swagger API.
 func SocketKeysMiddleware(h http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == SocketKeysPath {
+			if r.URL.Path == SocketKeysPath || strings.HasPrefix(r.URL.Path, SocketKeysPath+"/") {
 				h.ServeHTTP(w, r)
 
 				return

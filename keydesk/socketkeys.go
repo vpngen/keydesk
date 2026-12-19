@@ -1,7 +1,7 @@
 package keydesk
 
 // PRO socket keys for the keydesk web: the partner's goods of this brigade,
-// fetched by the node itself (GET /pro/socket-keys) so the browser talks to
+// fetched by the node itself (GET /pro/network-keys) so the browser talks to
 // its keydesk only. The node mints the same keydesk-shaped token the browser
 // used to send to the partner (iss keydesk, sub = partner user id, aud
 // keydesk+socket, vip true) and POSTs the goods list; goods of the PRO key
@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	SocketKeysPath = "/pro/socket-keys"
+	SocketKeysPath = "/pro/network-keys"
 
 	socketKeysTokenTTL = 2 * time.Minute
 	socketKeysTimeout  = 15 * time.Second
@@ -200,7 +200,7 @@ func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
 	return keys, nil
 }
 
-// SocketKeysHandler serves GET /pro/socket-keys: the bearer must be a valid
+// SocketKeysHandler serves GET /pro/network-keys: the bearer must be a valid
 // keydesk token (the same check as the swagger API), PRO must be on
 // (proActive), the answer is {"keys":[...]}.
 func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, proActive func() bool) http.Handler {
@@ -248,7 +248,7 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 	})
 }
 
-// SocketKeysMiddleware routes GET /pro/socket-keys to the handler and leaves
+// SocketKeysMiddleware routes GET /pro/network-keys to the handler and leaves
 // everything else to the swagger API.
 func SocketKeysMiddleware(h http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

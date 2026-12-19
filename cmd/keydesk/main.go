@@ -432,6 +432,13 @@ func initSwaggerAPI(
 	)
 
 	handler := api.Serve(nil)
+	// PRO socket keys: the node fetches the partner's goods list itself, the
+	// browser never calls the partner (keydesk/socketkeys.go).
+	handler = keydesk.SocketKeysMiddleware(keydesk.SocketKeysHandler(
+		keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil),
+		authorizer,
+		func() bool { return db.ProStatus().Active },
+	))(handler)
 	handler = maintenanceMiddlewareBuilder(
 		"/.maintenance",
 		filepath.Dir(db.BrigadeFilename)+"/.maintenance",

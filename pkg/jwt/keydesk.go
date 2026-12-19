@@ -74,6 +74,11 @@ func (i KeydeskTokenIssuer) VipURL() string {
 	return i.options.VipURL
 }
 
+// Subject - the sub claim value (the brigade's partner user id).
+func (i KeydeskTokenIssuer) Subject() string {
+	return i.options.Subject
+}
+
 // ClockSkewAllowance - nbf/iat are backdated by this much; exp is not.
 const ClockSkewAllowance = time.Minute
 

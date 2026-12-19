@@ -1,0 +1,265 @@
+package keydesk
+
+// PRO socket keys for the keydesk web: the partner's goods of this brigade,
+// fetched by the node itself (GET /pro/socket-keys) so the browser talks to
+// its keydesk only. The node mints the same keydesk-shaped token the browser
+// used to send to the partner (iss keydesk, sub = partner user id, aud
+// keydesk+socket, vip true) and POSTs the goods list; goods of the PRO key
+// products (PRO_PRODUCT_BASIC / PRO_PRODUCT_UNLIM) come back with their kind,
+// everything else (the VIP subscription, VIP keys) is left out. Issuing a key
+// is not here: the keydesk sends the brigadier to the bot (prokey verb in the
+// ministry), see embassy-tgbot/context/PRO_STATE_TRIAL.md 8.8 and 8.13.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	jwtsvc "github.com/vpngen/keydesk/pkg/jwt"
+)
+
+const (
+	SocketKeysPath = "/pro/socket-keys"
+
+	socketKeysTokenTTL = 2 * time.Minute
+	socketKeysTimeout  = 15 * time.Second
+	socketKeysCacheTTL = 5 * time.Second // the web polls every 10 s; two tabs share one partner call
+	socketKeysMaxBody  = 4 << 20
+)
+
+// Known PRO key products of the partner's billing (2026-12-18): the Debit
+// pair the ministry issues and the Gatepay pair a brigadier may buy. The env
+// overrides them when the catalogue changes.
+var (
+	DefaultProductBasic = []string{"6483dac0-72a3-43b5-9e9b-85e55ed19bdb", "4a8cd0cc-1749-432e-aa1d-f3f3f73a157c"}
+	DefaultProductUnlim = []string{"fb920f9a-c967-42dd-a452-7d7f568b4eea", "ad5de1de-b48f-474a-9987-7bb567f38418"}
+)
+
+// ProKeyProducts maps the partner's product ids (lower-cased) to a kind.
+type ProKeyProducts map[string]string
+
+// ProKeyProductsFromEnv reads PRO_PRODUCT_BASIC / PRO_PRODUCT_UNLIM (comma
+// lists) with the defaults above.
+func ProKeyProductsFromEnv() ProKeyProducts {
+	out := ProKeyProducts{}
+
+	add := func(raw string, defaults []string, kind string) {
+		ids := defaults
+
+		if raw = strings.TrimSpace(raw); raw != "" {
+			ids = strings.Split(raw, ",")
+		}
+
+		for _, id := range ids {
+			if id = strings.ToLower(strings.TrimSpace(id)); id != "" {
+				out[id] = kind
+			}
+		}
+	}
+
+	add(os.Getenv("PRO_PRODUCT_BASIC"), DefaultProductBasic, "basic")
+	add(os.Getenv("PRO_PRODUCT_UNLIM"), DefaultProductUnlim, "unlim")
+
+	return out
+}
+
+// SocketKey is one row of the answer.
+type SocketKey struct {
+	ID        string `json:"id"`                   // the partner's good_id
+	Kind      string `json:"kind"`                 // basic | unlim
+	ProductID string `json:"product_id"`           //
+	ExpiresAt string `json:"expires_at,omitempty"` // RFC 3339, when the partner gives one
+	Content   string `json:"content"`              // good_content: the key page link, as the VIP cards get it
+}
+
+type socketKeysAnswer struct {
+	Keys []SocketKey `json:"keys"`
+}
+
+type partnerGood struct {
+	UserID    string `json:"user_id"`
+	GoodID    string `json:"good_id"`
+	Content   string `json:"good_content"`
+	Expiry    string `json:"good_expiry_datetime"`
+	ProductID string `json:"product_id"`
+}
+
+type partnerList struct {
+	Result string        `json:"result"`
+	Data   []partnerGood `json:"data"`
+}
+
+// SocketKeysSource fetches the brigade's PRO keys from the partner with a
+// short cache.
+type SocketKeysSource struct {
+	issuer   jwtsvc.KeydeskTokenIssuer
+	products ProKeyProducts
+	listURL  string // POST target, default https://<vip_url claim>
+	http     *http.Client
+
+	mu      sync.Mutex
+	cached  []SocketKey
+	fetched time.Time
+}
+
+// NewSocketKeysSource builds the source; listURL "" means https://<VipURL()>.
+func NewSocketKeysSource(issuer jwtsvc.KeydeskTokenIssuer, products ProKeyProducts, listURL string, hc *http.Client) *SocketKeysSource {
+	if listURL == "" {
+		listURL = issuer.VipURL()
+		if !strings.HasPrefix(listURL, "http://") && !strings.HasPrefix(listURL, "https://") {
+			listURL = "https://" + listURL
+		}
+	}
+
+	if hc == nil {
+		hc = &http.Client{Timeout: socketKeysTimeout}
+	}
+
+	return &SocketKeysSource{issuer: issuer, products: products, listURL: listURL, http: hc}
+}
+
+// Keys returns the PRO keys of the brigade, from the cache when it is fresh.
+func (s *SocketKeysSource) Keys(ctx context.Context) ([]SocketKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cached != nil && time.Since(s.fetched) < socketKeysCacheTTL {
+		return s.cached, nil
+	}
+
+	keys, err := s.fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	s.cached, s.fetched = keys, time.Now()
+
+	return keys, nil
+}
+
+func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
+	token, err := s.issuer.Sign(s.issuer.CreateToken(socketKeysTokenTTL, true))
+	if err != nil {
+		return nil, fmt.Errorf("sign token: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.listURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("goods list: %w", err)
+	}
+	defer resp.Body.Close()
+
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, socketKeysMaxBody))
+	if err != nil {
+		return nil, fmt.Errorf("goods list: read: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("goods list: HTTP %d", resp.StatusCode)
+	}
+
+	var list partnerList
+	if err := json.Unmarshal(payload, &list); err != nil {
+		return nil, fmt.Errorf("goods list: %w", err)
+	}
+
+	if list.Result != "success" {
+		return nil, fmt.Errorf("goods list: result %q", list.Result)
+	}
+
+	subject := s.issuer.Subject()
+	keys := make([]SocketKey, 0, len(list.Data))
+
+	for _, g := range list.Data {
+		if g.GoodID == "" || g.Content == "" || (subject != "" && g.UserID != subject) {
+			continue
+		}
+
+		kind, ok := s.products[strings.ToLower(strings.TrimSpace(g.ProductID))]
+		if !ok {
+			continue
+		}
+
+		keys = append(keys, SocketKey{ID: g.GoodID, Kind: kind, ProductID: strings.ToLower(g.ProductID), ExpiresAt: g.Expiry, Content: g.Content})
+	}
+
+	return keys, nil
+}
+
+// SocketKeysHandler serves GET /pro/socket-keys: the bearer must be a valid
+// keydesk token (the same check as the swagger API), PRO must be on
+// (proActive), the answer is {"keys":[...]}.
+func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, proActive func() bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+
+			return
+		}
+
+		auth := r.Header.Get("Authorization")
+		if !strings.HasPrefix(auth, "Bearer ") {
+			http.Error(w, "missing bearer", http.StatusUnauthorized)
+
+			return
+		}
+
+		if _, err := authorizer.Validate(strings.TrimPrefix(auth, "Bearer ")); err != nil {
+			http.Error(w, "invalid token", http.StatusUnauthorized)
+
+			return
+		}
+
+		if proActive != nil && !proActive() {
+			http.Error(w, "socket keys are a PRO feature", http.StatusForbidden)
+
+			return
+		}
+
+		keys, err := src.Keys(r.Context())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "socket keys: %s\n", err)
+			http.Error(w, "partner unavailable", http.StatusBadGateway)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+
+		if err := json.NewEncoder(w).Encode(socketKeysAnswer{Keys: keys}); err != nil {
+			fmt.Fprintf(os.Stderr, "socket keys: encode: %s\n", err)
+		}
+	})
+}
+
+// SocketKeysMiddleware routes GET /pro/socket-keys to the handler and leaves
+// everything else to the swagger API.
+func SocketKeysMiddleware(h http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == SocketKeysPath {
+				h.ServeHTTP(w, r)
+
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}

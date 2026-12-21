@@ -92,6 +92,11 @@ type ProInvoiceLine struct {
 	Days        int    `json:"days,omitempty"`        // key: billed days within the period
 	PeriodDays  int    `json:"period_days,omitempty"` // key: days of the month the full price covers
 	AmountCents int64  `json:"amount_cents"`
+	// Accrued so far: the days of Days already lived as of the request and
+	// what they cost. The subscription accrues nothing: it is billed in full
+	// on the invoice date (decision 36).
+	AccruedDays  int   `json:"accrued_days,omitempty"`
+	AccruedCents int64 `json:"accrued_cents"`
 }
 
 // ProInvoicePreview - the next invoice as the node expects it.
@@ -104,6 +109,8 @@ type ProInvoicePreview struct {
 	TotalCents   int64            `json:"total_cents"`
 	IncludedKeys int              `json:"included_keys"` // allowance of the subscription
 	ExtraKeys    int              `json:"extra_keys"`    // keys billed on top of it
+	AccruedAt    string           `json:"accrued_at"`    // RFC 3339: the moment the accrued figures refer to
+	AccruedCents int64            `json:"accrued_cents"` // what the extra keys have cost so far, as of AccruedAt
 }
 
 type proInvoicesAnswer struct {
@@ -214,13 +221,17 @@ func proKeyLives(keys []SocketKey) []proKeyLife {
 // included ones, each billed for the days it lives inside the period, out of
 // the days of the month ending at the invoice date (a key taken on the 10th
 // of December appears on the 10th of January as 31 of 31 days, one taken on
-// the 20th as 21). Nil when PRO is not active.
+// the 20th as 21). Every key line also carries what has accrued so far: the
+// days from its start to now, at the same day price (decision 36: the day
+// price is the monthly price over the days of the month, the issue day
+// counts). Nil when PRO is not active.
 func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []SocketKey, prices ProPrices) *ProInvoicePreview {
 	if !status.Active {
 		return nil
 	}
 
-	from, to := proInvoicePeriod(now.UTC(), status)
+	now = now.UTC()
+	from, to := proInvoicePeriod(now, status)
 
 	monthDays := ceilDays(to.Sub(to.AddDate(0, -1, 0)))
 	if monthDays < 1 {
@@ -238,6 +249,7 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 		PeriodFrom:   from.Format(time.RFC3339),
 		PeriodTo:     to.Format(time.RFC3339),
 		IncludedKeys: prices.IncludedKeys,
+		AccruedAt:    now.Format(time.RFC3339),
 	}
 
 	subscription := ProInvoiceLine{Kind: ProInvoiceLineSubscription, Variant: ProInvoiceMonth, AmountCents: prices.SubscriptionCents}
@@ -252,7 +264,9 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 			continue
 		}
 
-		days := monthDays
+		// A key without dates is billed for the whole month; so far it has
+		// lived the elapsed part of the period.
+		days, soFar := monthDays, ceilDays(now.Sub(from))
 		if life.known {
 			start, end := life.issue, life.expiry
 			if start.Before(from) {
@@ -267,26 +281,40 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 			if days > monthDays {
 				days = monthDays
 			}
+
+			lived := end
+			if lived.After(now) {
+				lived = now
+			}
+
+			soFar = ceilDays(lived.Sub(start))
 		}
 
 		if days == 0 {
 			continue
 		}
 
+		if soFar > days {
+			soFar = days
+		}
+
 		preview.Lines = append(preview.Lines, ProInvoiceLine{
-			Kind:        ProInvoiceLineKey,
-			Variant:     life.key.Kind,
-			KeyID:       life.key.ID,
-			Label:       life.key.Label,
-			Days:        days,
-			PeriodDays:  monthDays,
-			AmountCents: prorate(prices.ExtraKeyCents, days, monthDays),
+			Kind:         ProInvoiceLineKey,
+			Variant:      life.key.Kind,
+			KeyID:        life.key.ID,
+			Label:        life.key.Label,
+			Days:         days,
+			PeriodDays:   monthDays,
+			AmountCents:  prorate(prices.ExtraKeyCents, days, monthDays),
+			AccruedDays:  soFar,
+			AccruedCents: prorate(prices.ExtraKeyCents, soFar, monthDays),
 		})
 		preview.ExtraKeys++
 	}
 
 	for _, line := range preview.Lines {
 		preview.TotalCents += line.AmountCents
+		preview.AccruedCents += line.AccruedCents
 	}
 
 	return preview

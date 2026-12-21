@@ -66,7 +66,7 @@ func TestBuildProInvoicePreview(t *testing.T) {
 			t.Fatalf("lines: %+v", got)
 		}
 
-		if got.Lines[0].Kind != ProInvoiceLineSubscription || got.Lines[0].Variant != ProInvoiceMonth || got.Lines[0].AmountCents != 2000 {
+		if got.Lines[0].Kind != ProInvoiceLineSubscription || got.Lines[0].Variant != ProInvoiceMonth || got.Lines[0].AmountCents != 2000 || got.Lines[0].AccruedCents != 0 {
 			t.Fatalf("subscription: %+v", got.Lines[0])
 		}
 
@@ -82,6 +82,21 @@ func TestBuildProInvoicePreview(t *testing.T) {
 
 		if got.TotalCents != 2168 {
 			t.Fatalf("total: %d", got.TotalCents)
+		}
+
+		// Accrued by 21.12 noon: 15.12 .. 21.12 12:00 = 6.5 -> 7 days, 200 * 7 / 31 = 45.2 -> 45.
+		if key.AccruedDays != 7 || key.AccruedCents != 45 || got.AccruedCents != 45 || got.AccruedAt != iso(now) {
+			t.Fatalf("accrued: %+v / %s %d", key, got.AccruedAt, got.AccruedCents)
+		}
+	})
+
+	t.Run("accrued never exceeds the billed days", func(t *testing.T) {
+		// Looking back from after the period: the key lived all its 26 days, nothing more.
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: day(2027, 1, 10), Since: day(2026, 11, 10)}
+		got := BuildProInvoicePreview(day(2027, 1, 9).Add(23*time.Hour), status, keys, prices)
+
+		if key := got.Lines[1]; key.Days != 26 || key.AccruedDays != 26 || key.AccruedCents != key.AmountCents {
+			t.Fatalf("late: %+v", key)
 		}
 	})
 
@@ -126,7 +141,8 @@ func TestBuildProInvoicePreview(t *testing.T) {
 			t.Fatalf("order: %+v", got.Lines)
 		}
 
-		if got.Lines[1].Days != 26 || got.Lines[1].AmountCents != 168 {
+		// k3 started before the period: billed from 10.12, lived 10.12 .. 21.12 12:00 = 12 days so far, 200 * 12 / 31 = 77.
+		if got.Lines[1].Days != 26 || got.Lines[1].AmountCents != 168 || got.Lines[1].AccruedDays != 12 || got.Lines[1].AccruedCents != 77 {
 			t.Fatalf("k3: %+v", got.Lines[1])
 		}
 	})
@@ -210,6 +226,10 @@ func TestProInvoicesHandler(t *testing.T) {
 
 	if answer.Next == nil || answer.Next.ExtraKeys != 1 || len(answer.Next.Lines) != 2 || answer.Next.Lines[1].Label != "Четвёртый" {
 		t.Fatalf("next: %s", rec.Body.String())
+	}
+
+	if answer.Next.AccruedAt == "" || answer.Next.Lines[1].AccruedDays < 1 {
+		t.Fatalf("accrued: %s", rec.Body.String())
 	}
 
 	status.Active = false

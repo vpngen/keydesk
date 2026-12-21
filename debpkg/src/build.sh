@@ -18,6 +18,7 @@ go build -C keydesk/cmd/turnon-pro -o ../../../bin/turnon-pro
 go build -C keydesk/cmd/setcountry -o ../../../bin/setcountry
 go build -C keydesk/cmd/destroybrigade -o ../../../bin/destroybrigade
 go build -C keydesk/cmd/fetchstats -o ../../../bin/fetchstats
+go build -C keydesk/cmd/keydesk-issuer -o ../../../bin/keydesk-issuer
 
 go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.1
 

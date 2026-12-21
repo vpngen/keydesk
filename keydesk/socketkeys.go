@@ -128,6 +128,15 @@ func NewSocketKeysSource(issuer jwtsvc.KeydeskTokenIssuer, products ProKeyProduc
 	return &SocketKeysSource{issuer: issuer, products: products, listURL: listURL, http: hc}
 }
 
+// Forget drops the cache: the next Keys fetches the partner's list again
+// (after a key was issued through the ministry).
+func (s *SocketKeysSource) Forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fetched = time.Time{}
+}
+
 // Keys returns the PRO keys of the brigade, from the cache when it is fresh.
 func (s *SocketKeysSource) Keys(ctx context.Context) ([]SocketKey, error) {
 	s.mu.Lock()

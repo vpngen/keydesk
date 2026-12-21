@@ -175,8 +175,16 @@ contents:
     mode: 0005
     owner: root
     group: root
+- src: bin/keydesk-issuer
+  dst: /opt/vgkeydesk/keydesk-issuer
+  file_info:
+    mode: 0005
+    owner: root
+    group: root
 - src: keydesk/systemd/vgkeydesk@.service
   dst: /etc/systemd/system/vgkeydesk@.service
+- src: keydesk/systemd/vgkeydesk-issuer.service
+  dst: /etc/systemd/system/vgkeydesk-issuer.service
 
 overrides:
   deb:

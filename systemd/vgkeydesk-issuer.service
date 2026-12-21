@@ -1,0 +1,27 @@
+[Unit]
+Description = VPNGen Keydesk PRO key issuer (node -> ministry)
+After = network-online.target
+Wants = network-online.target
+
+[Service]
+User=vgissuer
+Group=vgissuer
+
+# the socket lives here, world-connectable; peer credentials decide
+RuntimeDirectory=vgkeydesk-issuer
+RuntimeDirectoryMode=0755
+
+# PRO_MINISTRY_SSH and friends; the key files sit next to it, owned by vgissuer
+EnvironmentFile=/etc/vg-keydesk/issuer/issuer.env
+ExecStart = /opt/vgkeydesk/keydesk-issuer
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

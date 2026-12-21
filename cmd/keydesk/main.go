@@ -441,6 +441,15 @@ func initSwaggerAPI(
 		func() bool { return db.ProStatus().Active },
 		db,
 	))(handler)
+	// A new PRO key from the keydesk: the node's issuer helper carries the
+	// request to the ministry (keydesk/proissue.go); the keydesk holds no
+	// ministry credential. Without the helper the web falls back to the bot.
+	handler = keydesk.ProIssueMiddleware(keydesk.ProIssueHandler(
+		networkKeys,
+		authorizer,
+		db.ProStatus,
+		keydesk.NewSocketProIssuer(os.Getenv),
+	))(handler)
 	// PRO invoices: a preliminary estimate of the next subscription invoice
 	// from the same key list and the price knobs (keydesk/proinvoice.go); the
 	// real invoice is the ministry's.

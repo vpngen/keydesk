@@ -3,6 +3,7 @@
 vgcert_group="vgcert"
 vgstats_user="vgstats"
 vgrouter_group="vgrouter"
+vgissuer_user="vgissuer"
 
 makeusers() {
 	if getent group "${vgcert_group}" >/dev/null 2>&1; then
@@ -26,6 +27,17 @@ makeusers() {
 	else
 		groupadd "${vgrouter_group}"
 	fi
+
+        # PRO key issuer helper (vgkeydesk-issuer.service): holds the node's ministry key
+        if id "${vgissuer_user}" >/dev/null 2>&1; then
+                echo "user ${vgissuer_user} already exists"
+        else
+                if getent group "${vgissuer_user}" >/dev/null 2>&1; then
+                        useradd -p "*" -g "${vgissuer_user}" -M "${vgissuer_user}" -s /usr/sbin/nologin -d /nonexistent
+                else
+                        useradd -p "*" -M "${vgissuer_user}" -s /usr/sbin/nologin -d /nonexistent
+                fi
+        fi
 }
 
 cleanInstall() {

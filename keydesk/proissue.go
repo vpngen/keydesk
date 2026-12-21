@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -151,6 +152,9 @@ type proIssueBody struct {
 	Kind string `json:"kind"`
 }
 
+// spoolIDRe - what a request id may look like on disk and in the journal.
+var spoolIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 func writeProIssueAnswer(w http.ResponseWriter, code int, answer ProIssueAnswer) {
 	if answer.Code == 0 {
 		answer.Code = code
@@ -165,11 +169,12 @@ func writeProIssueAnswer(w http.ResponseWriter, code int, answer ProIssueAnswer)
 	}
 }
 
-// ProIssueHandler serves POST ProIssuePath (= SocketKeysPath): bearer, PRO
-// paid, kind, then the helper; the ministry's code becomes the HTTP status and
-// its JSON is the body. A nil issuer or an unreachable helper is 503
-// issuer_off, the web falls back to the bot. On success the key cache is
-// dropped so the next list shows the new key as soon as the partner lists it.
+// ProIssueHandler serves POST SocketKeysPath: bearer, PRO paid, kind, then
+// the issuer (spool or helper); the answer's code becomes the HTTP status and
+// its JSON is the body: 202 queued from the spool, the ministry's own codes
+// from the helper. A nil issuer or an unreachable helper is 503 issuer_off,
+// the web falls back to the bot. On a 200 the key cache is dropped so the
+// next list shows the new key as soon as the partner lists it.
 func ProIssueHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, status func() storage.ProStatus, issuer ProIssuer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

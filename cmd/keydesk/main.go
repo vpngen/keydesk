@@ -441,14 +441,15 @@ func initSwaggerAPI(
 		func() bool { return db.ProStatus().Active },
 		db,
 	))(handler)
-	// A new PRO key from the keydesk: the node's issuer helper carries the
-	// request to the ministry (keydesk/proissue.go); the keydesk holds no
-	// ministry credential. Without the helper the web falls back to the bot.
+	// A new PRO key from the keydesk: by default the request is spooled in the
+	// brigade's directory for the ministry's poll through the realm
+	// (keydesk/proissue_spool.go); PRO_ISSUER_MODE=socket uses the issuer
+	// helper instead. The keydesk holds no ministry credential either way.
 	handler = keydesk.ProIssueMiddleware(keydesk.ProIssueHandler(
 		networkKeys,
 		authorizer,
 		db.ProStatus,
-		keydesk.NewSocketProIssuer(os.Getenv),
+		keydesk.NewProIssuerFromEnv(filepath.Dir(db.BrigadeFilename), os.Getenv),
 	))(handler)
 	// PRO invoices: a preliminary estimate of the next subscription invoice
 	// from the same key list and the price knobs (keydesk/proinvoice.go); the

@@ -265,14 +265,16 @@ func findUserByID(data *Brigade, id string) *User {
 // (a partner good). The key itself lives at the partner and is listed by
 // GET /pro/network-keys; the node only remembers what the brigadier called it.
 type ProNetworkKeyMeta struct {
-	Label string `json:"label,omitempty"`
-	Note  string `json:"note,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Note    string `json:"note,omitempty"`
+	SoldFor int64  `json:"sold_for,omitempty"` // brigadier's sale price, euro cents
 }
 
 // NetworkKeyMetaUpdate - partial update; nil fields are left untouched.
 type NetworkKeyMetaUpdate struct {
-	Label *string
-	Note  *string
+	Label   *string
+	Note    *string
+	SoldFor *int64
 }
 
 // ProNetworkKeysMeta - all annotations of the PRO network keys, by good id.
@@ -315,6 +317,10 @@ func (db *BrigadeStorage) UpdateProNetworkKeyMeta(goodID string, upd NetworkKeyM
 
 	if upd.Note != nil {
 		meta.Note = *upd.Note
+	}
+
+	if upd.SoldFor != nil {
+		meta.SoldFor = *upd.SoldFor
 	}
 
 	if meta == (ProNetworkKeyMeta{}) {

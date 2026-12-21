@@ -73,12 +73,13 @@ func ProKeyProductsFromEnv() ProKeyProducts {
 
 // SocketKey is one row of the answer.
 type SocketKey struct {
-	ID        string `json:"id"`                   // the partner's good_id
-	Kind      string `json:"kind"`                 // basic | unlim
-	ProductID string `json:"product_id"`           //
-	ExpiresAt string `json:"expires_at,omitempty"` // RFC 3339, when the partner gives one
-	Content   string `json:"content"`              // good_content: the key page link, as the VIP cards get it
-	Label     string `json:"label,omitempty"`      // the brigadier's own name, from the node
+	ID        string `json:"id"`                       // the partner's good_id
+	Kind      string `json:"kind"`                     // basic | unlim
+	ProductID string `json:"product_id"`               //
+	ExpiresAt string `json:"expires_at,omitempty"`     // RFC 3339, when the partner gives one
+	Content   string `json:"content"`                  // good_content: the key page link, as the VIP cards get it
+	Label     string `json:"label,omitempty"`          // the brigadier's own name, from the node
+	SoldFor   int64  `json:"sold_for_cents,omitempty"` // the brigadier's sale price, from the node
 }
 
 type socketKeysAnswer struct {
@@ -211,17 +212,28 @@ type NetworkKeyMetaStore interface {
 }
 
 // MaxNetworkKeyLabel - label length limit in runes, the same as the web's
-// PRO_LIMITS.name for node keys.
-const MaxNetworkKeyLabel = 60
+// PRO_LIMITS.name for node keys. MaxNetworkKeySoldCents caps the sale price
+// (web PRO_LIMITS.sold = 7 digits of euros).
+const (
+	MaxNetworkKeyLabel     = 60
+	MaxNetworkKeySoldCents = 1_000_000_000
+)
 
 type networkKeyPatch struct {
-	Label *string `json:"label"`
+	Label        *string `json:"label"`
+	SoldForCents *int64  `json:"sold_for_cents"`
+}
+
+type networkKeyPatched struct {
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	SoldForCents int64  `json:"sold_for_cents"`
 }
 
 // SocketKeysHandler serves the PRO network keys:
 //
-//	GET   /pro/network-keys        {"keys":[...]} with the brigadier's labels merged in
-//	PATCH /pro/network-keys/{id}   {"label":"..."} renames one of the brigade's keys
+//	GET   /pro/network-keys        {"keys":[...]} with the brigadier's labels and prices merged in
+//	PATCH /pro/network-keys/{id}   {"label":"...","sold_for_cents":N} annotates one of the brigade's keys
 //
 // The bearer must be a valid keydesk token (the same check as the swagger
 // API) and PRO must be on (proActive). A nil meta store serves GET only.
@@ -283,6 +295,7 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 
 			for i := range keys {
 				keys[i].Label = labels[keys[i].ID].Label
+				keys[i].SoldFor = labels[keys[i].ID].SoldFor
 			}
 		}
 
@@ -295,9 +308,10 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 	})
 }
 
-// renameNetworkKey stores the label of one of the brigade's keys: the id must
-// be in the partner's current list (no annotations of foreign goods), the
-// label is trimmed and capped at MaxNetworkKeyLabel runes, empty clears it.
+// renameNetworkKey stores the label and / or the sale price of one of the
+// brigade's keys: the id must be in the partner's current list, the label is
+// trimmed and capped at MaxNetworkKeyLabel runes, the price is
+// 0..MaxNetworkKeySoldCents; an empty label or a zero price clears the value.
 func renameNetworkKey(w http.ResponseWriter, r *http.Request, keys []SocketKey, id string, meta NetworkKeyMetaStore) {
 	known := false
 	for _, k := range keys {
@@ -315,30 +329,51 @@ func renameNetworkKey(w http.ResponseWriter, r *http.Request, keys []SocketKey, 
 	}
 
 	var patch networkKeyPatch
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&patch); err != nil || patch.Label == nil {
-		http.Error(w, "label required", http.StatusBadRequest)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&patch); err != nil || (patch.Label == nil && patch.SoldForCents == nil) {
+		http.Error(w, "label or sold_for_cents required", http.StatusBadRequest)
 
 		return
 	}
 
-	label := strings.TrimSpace(*patch.Label)
-	if utf8.RuneCountInString(label) > MaxNetworkKeyLabel {
-		http.Error(w, "label too long", http.StatusBadRequest)
+	upd := storage.NetworkKeyMetaUpdate{}
 
-		return
+	if patch.Label != nil {
+		label := strings.TrimSpace(*patch.Label)
+		if utf8.RuneCountInString(label) > MaxNetworkKeyLabel {
+			http.Error(w, "label too long", http.StatusBadRequest)
+
+			return
+		}
+
+		upd.Label = &label
 	}
 
-	if err := meta.UpdateProNetworkKeyMeta(id, storage.NetworkKeyMetaUpdate{Label: &label}); err != nil {
-		fmt.Fprintf(os.Stderr, "socket keys: rename %s: %s\n", id, err)
+	if patch.SoldForCents != nil {
+		if *patch.SoldForCents < 0 || *patch.SoldForCents > MaxNetworkKeySoldCents {
+			http.Error(w, "sold_for_cents out of range", http.StatusBadRequest)
+
+			return
+		}
+
+		upd.SoldFor = patch.SoldForCents
+	}
+
+	if err := meta.UpdateProNetworkKeyMeta(id, upd); err != nil {
+		fmt.Fprintf(os.Stderr, "socket keys: patch %s: %s\n", id, err)
 		http.Error(w, "cannot save", http.StatusInternalServerError)
 
 		return
 	}
 
+	all, err := meta.ProNetworkKeysMeta()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "socket keys: meta: %s\n", err)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 
-	if err := json.NewEncoder(w).Encode(map[string]string{"id": id, "label": label}); err != nil {
+	if err := json.NewEncoder(w).Encode(networkKeyPatched{ID: id, Label: all[id].Label, SoldForCents: all[id].SoldFor}); err != nil {
 		fmt.Fprintf(os.Stderr, "socket keys: encode: %s\n", err)
 	}
 }

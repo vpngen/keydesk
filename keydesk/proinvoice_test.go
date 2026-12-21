@@ -1,0 +1,238 @@
+package keydesk
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/vpngen/keydesk/keydesk/storage"
+	jwtsvc "github.com/vpngen/keydesk/pkg/jwt"
+)
+
+func TestProPricesFromEnv(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+
+	if got := ProPricesFromEnv(getenv); got != DefaultProPrices() {
+		t.Fatalf("defaults: %+v", got)
+	}
+
+	env[ProPriceEnvSubscription] = "2500"
+	env[ProPriceEnvFirstMonth] = " 0 "
+	env[ProPriceEnvExtraKey] = "-5" // ignored
+	env[ProPriceEnvIncludedKeys] = "5"
+	env[ProPriceEnvCurrency] = "usd"
+
+	got := ProPricesFromEnv(getenv)
+	want := ProPrices{SubscriptionCents: 2500, FirstMonthCents: 0, ExtraKeyCents: 200, IncludedKeys: 5, Currency: "USD"}
+
+	if got != want {
+		t.Fatalf("env: got %+v want %+v", got, want)
+	}
+}
+
+func TestBuildProInvoicePreview(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	prices := DefaultProPrices()
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	iso := func(tm time.Time) string { return tm.Format(time.RFC3339) }
+
+	// Three keys taken on the 5th of December (included), one on the 15th (extra).
+	keys := []SocketKey{
+		{ID: "k4", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 15)), Label: "Петя"},
+		{ID: "k1", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
+		{ID: "k2", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
+		{ID: "k3", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 5))},
+	}
+
+	t.Run("inactive", func(t *testing.T) {
+		if got := BuildProInvoicePreview(now, storage.ProStatus{State: storage.ProStateExpired}, keys, prices); got != nil {
+			t.Fatalf("inactive: %+v", got)
+		}
+	})
+
+	t.Run("paid month with one extra key", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: day(2027, 1, 10), Since: day(2026, 11, 10)}
+		got := BuildProInvoicePreview(now, status, keys, prices)
+
+		if got.State != "paid" || got.Date != iso(day(2027, 1, 10)) || got.PeriodFrom != iso(day(2026, 12, 10)) {
+			t.Fatalf("period: %+v", got)
+		}
+
+		if len(got.Lines) != 2 || got.IncludedKeys != 3 || got.ExtraKeys != 1 {
+			t.Fatalf("lines: %+v", got)
+		}
+
+		if got.Lines[0].Kind != ProInvoiceLineSubscription || got.Lines[0].Variant != ProInvoiceMonth || got.Lines[0].AmountCents != 2000 {
+			t.Fatalf("subscription: %+v", got.Lines[0])
+		}
+
+		// 15.12 .. 10.01 = 26 of the 31 days of the month ending 10.01: 200 * 26 / 31 = 167.7 -> 168.
+		key := got.Lines[1]
+		if key.Kind != ProInvoiceLineKey || key.KeyID != "k4" || key.Variant != "unlim" || key.Label != "Петя" {
+			t.Fatalf("key line: %+v", key)
+		}
+
+		if key.Days != 26 || key.PeriodDays != 31 || key.AmountCents != 168 {
+			t.Fatalf("proration: %+v", key)
+		}
+
+		if got.TotalCents != 2168 {
+			t.Fatalf("total: %d", got.TotalCents)
+		}
+	})
+
+	t.Run("trial first invoice", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStateTrial, Since: day(2026, 12, 21), Until: day(2027, 1, 4)}
+		got := BuildProInvoicePreview(now, status, keys[1:], prices)
+
+		if got.State != "trial" || got.PeriodFrom != iso(day(2026, 12, 21)) || got.Date != iso(day(2027, 1, 4)) {
+			t.Fatalf("period: %+v", got)
+		}
+
+		if len(got.Lines) != 1 || got.Lines[0].Variant != ProInvoiceFirstMonth || got.TotalCents != 1000 || got.ExtraKeys != 0 {
+			t.Fatalf("trial lines: %+v", got)
+		}
+	})
+
+	t.Run("open-ended paid without dates", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid}
+		got := BuildProInvoicePreview(now, status, nil, prices)
+
+		if got.Date != iso(day(2027, 1, 1)) || got.PeriodFrom != iso(day(2026, 12, 1)) || got.TotalCents != 2000 {
+			t.Fatalf("calendar month: %+v", got)
+		}
+	})
+
+	t.Run("anniversary of pro_since", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Since: day(2026, 3, 25)}
+		got := BuildProInvoicePreview(now, status, nil, prices)
+
+		if got.Date != iso(day(2026, 12, 25)) || got.PeriodFrom != iso(day(2026, 11, 25)) {
+			t.Fatalf("anniversary: %+v", got)
+		}
+	})
+
+	t.Run("key without expiry is billed for the full month", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: day(2027, 1, 10)}
+		more := append([]SocketKey{{ID: "k0", Kind: "basic"}}, keys...)
+		got := BuildProInvoicePreview(now, status, more, prices)
+
+		// The key without a date counts as the oldest: it is included, the two newest are extra.
+		if got.ExtraKeys != 2 || got.Lines[1].KeyID != "k3" || got.Lines[2].KeyID != "k4" {
+			t.Fatalf("order: %+v", got.Lines)
+		}
+
+		if got.Lines[1].Days != 26 || got.Lines[1].AmountCents != 168 {
+			t.Fatalf("k3: %+v", got.Lines[1])
+		}
+	})
+}
+
+// The handler: bearer only, PRO only, and a partner outage leaves the
+// subscription line in place with keys_known false.
+func TestProInvoicesHandler(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	subject := "cd786657-0ba6-4ca8-bca9-4040b6788228"
+	expiry := time.Now().UTC().Add(20 * 24 * time.Hour).Format(time.RFC3339)
+
+	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"result":"success","data":[
+		 {"user_id":"` + subject + `","good_id":"k1","good_content":"a","good_expiry_datetime":"` + expiry + `","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"},
+		 {"user_id":"` + subject + `","good_id":"k2","good_content":"b","good_expiry_datetime":"` + expiry + `","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"},
+		 {"user_id":"` + subject + `","good_id":"k3","good_content":"c","good_expiry_datetime":"` + expiry + `","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"},
+		 {"user_id":"` + subject + `","good_id":"k4","good_content":"d","good_expiry_datetime":"` + expiry + `","product_id":"ad5de1de-b48f-474a-9987-7bb567f38418"}]}`))
+	}))
+	defer partner.Close()
+
+	opts := jwtsvc.KeydeskTokenOptions{Issuer: "keydesk", Subject: subject, Audience: []string{"keydesk", "socket"},
+		SigningMethod: jwt.SigningMethodHS256, VipURL: "vip.example"}
+	issuer := jwtsvc.NewKeydeskTokenIssuer(secret, "random", opts)
+	authorizer := jwtsvc.NewKeydeskTokenAuthorizer(secret, opts)
+
+	t.Setenv("PRO_PRODUCT_BASIC", "")
+	t.Setenv("PRO_PRODUCT_UNLIM", "")
+
+	status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: time.Now().UTC().Add(10 * 24 * time.Hour)}
+	meta := &fakeNetworkMeta{labels: map[string]storage.ProNetworkKeyMeta{"k4": {Label: "Четвёртый"}}}
+
+	src := NewSocketKeysSource(issuer, ProKeyProductsFromEnv(), partner.URL, partner.Client())
+	h := ProInvoicesMiddleware(ProInvoicesHandler(src, authorizer, func() storage.ProStatus { return status }, meta, DefaultProPrices()))(http.NotFoundHandler())
+
+	browserToken, err := issuer.Sign(issuer.CreateToken(time.Minute, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(h http.Handler, method, bearer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, ProInvoicesPath, nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		return rec
+	}
+
+	if rec := call(h, http.MethodGet, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no bearer: %d", rec.Code)
+	}
+
+	if rec := call(h, http.MethodPost, browserToken); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("post: %d", rec.Code)
+	}
+
+	rec := call(h, http.MethodGet, browserToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
+	}
+
+	var answer struct {
+		Preliminary bool               `json:"preliminary"`
+		KeysKnown   bool               `json:"keys_known"`
+		Prices      ProPrices          `json:"prices"`
+		Next        *ProInvoicePreview `json:"next"`
+		History     []json.RawMessage  `json:"history"`
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if !answer.Preliminary || !answer.KeysKnown || answer.Prices != DefaultProPrices() || answer.History == nil {
+		t.Fatalf("answer: %s", rec.Body.String())
+	}
+
+	if answer.Next == nil || answer.Next.ExtraKeys != 1 || len(answer.Next.Lines) != 2 || answer.Next.Lines[1].Label != "Четвёртый" {
+		t.Fatalf("next: %s", rec.Body.String())
+	}
+
+	status.Active = false
+	if rec := call(h, http.MethodGet, browserToken); rec.Code != http.StatusForbidden {
+		t.Fatalf("not pro: %d", rec.Code)
+	}
+
+	status.Active = true
+
+	// Partner down: the subscription line stays, keys are reported unknown.
+	dead := NewSocketKeysSource(issuer, ProKeyProductsFromEnv(), "http://127.0.0.1:1", &http.Client{Timeout: time.Second})
+	hDead := ProInvoicesMiddleware(ProInvoicesHandler(dead, authorizer, func() storage.ProStatus { return status }, meta, DefaultProPrices()))(http.NotFoundHandler())
+
+	rec = call(hDead, http.MethodGet, browserToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("partner down: %d", rec.Code)
+	}
+
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+
+	if answer.KeysKnown || answer.Next == nil || len(answer.Next.Lines) != 1 || answer.Next.TotalCents != 2000 {
+		t.Fatalf("partner down answer: %s", rec.Body.String())
+	}
+}

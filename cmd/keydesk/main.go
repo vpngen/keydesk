@@ -434,11 +434,22 @@ func initSwaggerAPI(
 	handler := api.Serve(nil)
 	// PRO socket keys: the node fetches the partner's goods list itself, the
 	// browser never calls the partner (keydesk/socketkeys.go).
+	networkKeys := keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil)
 	handler = keydesk.SocketKeysMiddleware(keydesk.SocketKeysHandler(
-		keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil),
+		networkKeys,
 		authorizer,
 		func() bool { return db.ProStatus().Active },
 		db,
+	))(handler)
+	// PRO invoices: a preliminary estimate of the next subscription invoice
+	// from the same key list and the price knobs (keydesk/proinvoice.go); the
+	// real invoice is the ministry's.
+	handler = keydesk.ProInvoicesMiddleware(keydesk.ProInvoicesHandler(
+		networkKeys,
+		authorizer,
+		db.ProStatus,
+		db,
+		keydesk.ProPricesFromEnv(os.Getenv),
 	))(handler)
 	handler = maintenanceMiddlewareBuilder(
 		"/.maintenance",

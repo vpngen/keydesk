@@ -140,6 +140,9 @@ func (f *fakeNetworkMeta) UpdateProNetworkKeyMeta(id string, upd storage.Network
 	if upd.Label != nil {
 		m.Label = *upd.Label
 	}
+	if upd.SoldFor != nil {
+		m.SoldFor = *upd.SoldFor
+	}
 	if m == (storage.ProNetworkKeyMeta{}) {
 		delete(f.labels, id)
 	} else {
@@ -207,7 +210,19 @@ func TestSocketKeysRename(t *testing.T) {
 	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":"`+strings.Repeat("я", 61)+`"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("long label: %d", rec.Code)
 	}
-	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":""}`); rec.Code != http.StatusOK || len(meta.labels) != 0 {
+	// Sale price: stored next to the label, returned by GET, range-checked.
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"sold_for_cents":500}`); rec.Code != http.StatusOK || meta.labels["k1"].SoldFor != 500 || meta.labels["k1"].Label != "Офис, роутер" {
+		t.Fatalf("sold: %d %s %+v", rec.Code, rec.Body, meta.labels)
+	}
+	rec = call(http.MethodGet, SocketKeysPath, "")
+	answer = socketKeysAnswer{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || answer.Keys[0].SoldFor != 500 || answer.Keys[0].Label != "Офис, роутер" {
+		t.Fatalf("GET with sold: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"sold_for_cents":-1}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("negative sold: %d", rec.Code)
+	}
+	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"label":"","sold_for_cents":0}`); rec.Code != http.StatusOK || len(meta.labels) != 0 {
 		t.Fatalf("clear: %d %+v", rec.Code, meta.labels)
 	}
 	// Without a meta store PATCH is not routed to a write.

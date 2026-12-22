@@ -74,7 +74,7 @@ EOF
 printdef () {
         msg="$1"
 
-        echo "Usage: $0 -id <brigabe_id_encoded> -ep4 <endpoint IPv4> -int4 <CGNAT IPv4> -int6 <IPv6 ULA> -dns4 <DNS IPv4> -dns6 <DNS IPv6> -kd6 <keydesk IPv6> -name <B1rigadier Name :: base64> -person <Person Name :: base64> -desc <Person Desc :: base64> -url <Person URL :: base64> [-ch] [-j]" >&2
+        echo "Usage: $0 -id <brigabe_id_encoded> -ep4 <endpoint IPv4> -int4 <CGNAT IPv4> -int6 <IPv6 ULA> -dns4 <DNS IPv4> -dns6 <DNS IPv6> -kd6 <keydesk IPv6> -name <B1rigadier Name :: base64> -person <Person Name :: base64> -desc <Person Desc :: base64> -url <Person URL :: base64> [-vip] [-pro [-pro-state trial|paid] [-pro-until <RFC 3339>]] [-ch] [-j]" >&2
 
         fatal "400" "Bad request" "$msg"
 }
@@ -224,6 +224,29 @@ while [ "$#" -gt 0 ]; do
                 vip="-vip"
                 shift 1
                 ;;
+        -pro)
+                # a brigade born PRO (ministry procreate via addbrigade -pro)
+                pro="-pro"
+                shift 1
+                ;;
+        -pro-state)
+                case "$2" in
+                        trial|paid)
+                                pro_state="-pro-state $2"
+                                ;;
+                        *)
+                                printdef "Invalid pro state $2"
+                                ;;
+                esac
+                shift 2
+                ;;
+        -pro-until)
+                if ! printf "%s" "$2" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$' > /dev/null; then
+                        printdef "Invalid pro until $2"
+                fi
+                pro_until="-pro-until $2"
+                shift 2
+                ;;
         *)
                 printdef "Unknown option: $1"
                 ;;
@@ -341,7 +364,7 @@ if [ -z "${DEBUG}" ]; then
                 ${wg_configs} ${ipsec_configs} ${ovc_configs} ${outline_configs} ${proto0_configs} \
                 -mode "${mode}" \
                 -maxusers "${maxusers}" \
-                ${vip} \
+                ${vip} ${pro} ${pro_state} ${pro_until} \
                 >&2 || fatal "500" "Internal server error" "Can't create brigade ${brigade_id}"
 else
         if [ -s "${BRIGADE_SOURCE_DIR}/main.go" ]; then
@@ -362,7 +385,7 @@ else
                         ${apiaddr} \
                         -mode "${mode}" \
                         -maxusers "${maxusers}" \
-                        ${vip} \
+                        ${vip} ${pro} ${pro_state} ${pro_until} \
                         >&2 || fatal "500" "Internal server error" "Can't create brigade ${brigade_id}"
         elif [ -x "${BRIGADE_MAKER_APP_PATH}" ]; then
                 # shellcheck disable=SC2086
@@ -382,7 +405,7 @@ else
                         ${apiaddr} \
                         -mode "${mode}" \
                         -maxusers "${maxusers}" \
-                        ${vip} \
+                        ${vip} ${pro} ${pro_state} ${pro_until} \
                         >&2 || fatal "500" "Internal server error" "Can't create brigade ${brigade_id}"
         else
                 echo "ERROR: Can't find ${BRIGADE_MAKER_APP_PATH} or ${BRIGADE_SOURCE_DIR}/main.go" >&2

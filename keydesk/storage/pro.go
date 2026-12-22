@@ -268,13 +268,23 @@ type ProNetworkKeyMeta struct {
 	Label   string `json:"label,omitempty"`
 	Note    string `json:"note,omitempty"`
 	SoldFor int64  `json:"sold_for,omitempty"` // brigadier's sale price, euro cents
+	// A switch-off asked from the keydesk (DELETE /pro/network-keys/{id},
+	// decision 39): when, and what the key was (kind, the partner's expiry)
+	// so the invoice estimate still bills the days it lived once the partner
+	// has dropped it from the list. RFC 3339 UTC.
+	Kind              string `json:"kind,omitempty"`
+	ExpiresAt         string `json:"expires_at,omitempty"`
+	RevokeRequestedAt string `json:"revoke_requested_at,omitempty"`
 }
 
 // NetworkKeyMetaUpdate - partial update; nil fields are left untouched.
 type NetworkKeyMetaUpdate struct {
-	Label   *string
-	Note    *string
-	SoldFor *int64
+	Label             *string
+	Note              *string
+	SoldFor           *int64
+	Kind              *string
+	ExpiresAt         *string
+	RevokeRequestedAt *string
 }
 
 // ProNetworkKeysMeta - all annotations of the PRO network keys, by good id.
@@ -321,6 +331,18 @@ func (db *BrigadeStorage) UpdateProNetworkKeyMeta(goodID string, upd NetworkKeyM
 
 	if upd.SoldFor != nil {
 		meta.SoldFor = *upd.SoldFor
+	}
+
+	if upd.Kind != nil {
+		meta.Kind = *upd.Kind
+	}
+
+	if upd.ExpiresAt != nil {
+		meta.ExpiresAt = *upd.ExpiresAt
+	}
+
+	if upd.RevokeRequestedAt != nil {
+		meta.RevokeRequestedAt = *upd.RevokeRequestedAt
 	}
 
 	if meta == (ProNetworkKeyMeta{}) {

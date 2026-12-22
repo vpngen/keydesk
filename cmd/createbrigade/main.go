@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,6 +26,15 @@ import (
 // proFlag - registered in parseArgs, applied in main after the brigade is
 // created, so the CreateBrigade path itself stays untouched.
 var proFlag *bool
+
+// proStateFlag / proUntilFlag - the PRO state the brigade starts with and the
+// end of that period, for a brigade born PRO (the ministry's procreate sends
+// "-pro -pro-state trial -pro-until <RFC 3339>"); without them -pro means
+// paid with no end, as before.
+var (
+	proStateFlag *string
+	proUntilFlag *string
+)
 
 // countryFlag - keydesk look of the new brigade (ru default, kg); applied after creation like proFlag.
 var countryFlag *string
@@ -39,6 +50,7 @@ var (
 	ErrInvalidPort         = errors.New("port < 1024")
 	ErrInvalidDomainName   = errors.New("invalid domain name")
 	ErrOutlineAndWgPort    = errors.New("outline and wg port must be different")
+	ErrBadProState         = errors.New("bad pro state")
 )
 
 func parseArgs() (*storage.ConfigsImplemented, *storage.BrigadeConfig, netip.AddrPort, string, string, storage.Mode, uint, bool, error) {
@@ -78,6 +90,8 @@ func parseArgs() (*storage.ConfigsImplemented, *storage.BrigadeConfig, netip.Add
 
 	vip := flag.Bool("vip", false, "VIP brigade")
 	proFlag = flag.Bool("pro", false, "PRO brigade")
+	proStateFlag = flag.String("pro-state", "", "PRO state to start with: trial | paid (default paid)")
+	proUntilFlag = flag.String("pro-until", "", "end of the PRO period, RFC 3339 (UTC); default none")
 	countryFlag = flag.String("country", "", "brigade country code for the keydesk look: ru (default) or kg")
 
 	mode := flag.String("mode", storage.ModeBrigade, "mode (brigade or vgsocket)")
@@ -323,7 +337,12 @@ func main() {
 	// Kept out of CreateBrigade on purpose: PRO is an add-on flag, the
 	// creation path stays identical for free/VIP brigades.
 	if proFlag != nil && *proFlag {
-		if err := db.SetPRO(true); err != nil {
+		state, until, err := proInitial(stringFlag(proStateFlag), stringFlag(proUntilFlag))
+		if err != nil {
+			log.Fatalf("Bad PRO flags: %s\n", err)
+		}
+
+		if err := db.SetProState(state, until); err != nil {
 			log.Fatalf("Can't set PRO: %s\n", err)
 		}
 	}
@@ -349,4 +368,41 @@ func readPubKeys(path string) ([naclkey.NaclBoxKeyLength]byte, [naclkey.NaclBoxK
 	}
 
 	return routerPublicKey, shufflerPublicKey, nil
+}
+
+func stringFlag(f *string) string {
+	if f == nil {
+		return ""
+	}
+
+	return *f
+}
+
+// proInitial - the state and period end a brigade created with -pro starts
+// with: trial or paid (default paid), until RFC 3339 or none. An inactive
+// state makes no sense at birth and is refused.
+func proInitial(state, until string) (string, time.Time, error) {
+	if strings.TrimSpace(state) == "" {
+		state = storage.ProStatePaid
+	}
+
+	normalized, err := storage.NormalizeProState(state)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	if !storage.IsProStateActive(normalized) {
+		return "", time.Time{}, fmt.Errorf("%w: a new brigade cannot start in state %q", ErrBadProState, normalized)
+	}
+
+	if strings.TrimSpace(until) == "" {
+		return normalized, time.Time{}, nil
+	}
+
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(until))
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("pro-until: %w", err)
+	}
+
+	return normalized, t.UTC(), nil
 }

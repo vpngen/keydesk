@@ -143,6 +143,15 @@ func (f *fakeNetworkMeta) UpdateProNetworkKeyMeta(id string, upd storage.Network
 	if upd.SoldFor != nil {
 		m.SoldFor = *upd.SoldFor
 	}
+	if upd.Kind != nil {
+		m.Kind = *upd.Kind
+	}
+	if upd.ExpiresAt != nil {
+		m.ExpiresAt = *upd.ExpiresAt
+	}
+	if upd.RevokeRequestedAt != nil {
+		m.RevokeRequestedAt = *upd.RevokeRequestedAt
+	}
 	if m == (storage.ProNetworkKeyMeta{}) {
 		delete(f.labels, id)
 	} else {

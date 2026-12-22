@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,5 +69,44 @@ func TestSpoolProIssuer(t *testing.T) {
 
 	if NewProIssuerFromEnv(dir, func(k string) string { return "off" }) != nil {
 		t.Fatal("off mode must be nil")
+	}
+}
+
+// A switch-off (decision 39) is queued at once: no interval, no "one pending"
+// rule, the file named after the good id so a repeat changes nothing.
+func TestSpoolProIssuerRevoke(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := NewSpoolProIssuer(dir, func(string) string { return "" })
+	s.now = func() time.Time { return time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC) }
+
+	if a, err := s.Issue(context.Background(), ProIssueRequest{Kind: "unlim", RequestID: "r-1"}); err != nil || a.Code != 202 {
+		t.Fatalf("issue: %+v %v", a, err)
+	}
+
+	a, err := s.Issue(context.Background(), ProIssueRequest{Action: ProIssueActionRevoke, GoodID: "good-7"})
+	if err != nil || a.Code != 202 || a.Status != ProIssueStatusQueued {
+		t.Fatalf("revoke behind a pending issue: %+v %v", a, err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, ProIssueSpoolDirName, "pending", "rev-good-7.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var req spoolRequest
+	if err := json.Unmarshal(raw, &req); err != nil || req.Action != ProIssueActionRevoke || req.GoodID != "good-7" || req.RequestID != "rev-good-7" || req.CreatedAt != "2026-12-22T15:00:00Z" {
+		t.Fatalf("spooled %s: %+v %v", raw, req, err)
+	}
+
+	if a, err := s.Issue(context.Background(), ProIssueRequest{Action: ProIssueActionRevoke, GoodID: "good-7"}); err != nil || a.Code != 202 {
+		t.Fatalf("repeat: %+v %v", a, err)
+	}
+
+	for _, bad := range []string{"", "../x", "a b", strings.Repeat("g", 61)} {
+		if _, err := s.Issue(context.Background(), ProIssueRequest{Action: ProIssueActionRevoke, GoodID: bad}); err == nil {
+			t.Fatalf("good id %q accepted", bad)
+		}
 	}
 }

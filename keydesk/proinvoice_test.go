@@ -22,12 +22,13 @@ func TestProPricesFromEnv(t *testing.T) {
 
 	env[ProPriceEnvSubscription] = "2500"
 	env[ProPriceEnvFirstMonth] = " 0 "
-	env[ProPriceEnvExtraKey] = "-5" // ignored
+	env[ProPriceEnvExtraBasic] = "250"
+	env[ProPriceEnvExtraUnlim] = "-5" // ignored
 	env[ProPriceEnvIncludedKeys] = "5"
 	env[ProPriceEnvCurrency] = "usd"
 
 	got := ProPricesFromEnv(getenv)
-	want := ProPrices{SubscriptionCents: 2500, FirstMonthCents: 0, ExtraKeyCents: 200, IncludedKeys: 5, Currency: "USD"}
+	want := ProPrices{SubscriptionCents: 2500, FirstMonthCents: 0, ExtraBasicCents: 250, ExtraUnlimCents: 400, IncludedKeys: 5, Currency: "USD"}
 
 	if got != want {
 		t.Fatalf("env: got %+v want %+v", got, want)
@@ -70,22 +71,22 @@ func TestBuildProInvoicePreview(t *testing.T) {
 			t.Fatalf("subscription: %+v", got.Lines[0])
 		}
 
-		// 15.12 .. 10.01 = 26 of the 31 days of the month ending 10.01: 200 * 26 / 31 = 167.7 -> 168.
+		// 15.12 .. 10.01 = 26 of the 31 days of the month ending 10.01; k4 is Unlim: 400 * 26 / 31 = 335.5 -> 335.
 		key := got.Lines[1]
 		if key.Kind != ProInvoiceLineKey || key.KeyID != "k4" || key.Variant != "unlim" || key.Label != "Петя" {
 			t.Fatalf("key line: %+v", key)
 		}
 
-		if key.Days != 26 || key.PeriodDays != 31 || key.AmountCents != 168 {
+		if key.Days != 26 || key.PeriodDays != 31 || key.AmountCents != 335 {
 			t.Fatalf("proration: %+v", key)
 		}
 
-		if got.TotalCents != 2168 {
+		if got.TotalCents != 2335 {
 			t.Fatalf("total: %d", got.TotalCents)
 		}
 
-		// Accrued by 21.12 noon: 15.12 .. 21.12 12:00 = 6.5 -> 7 days, 200 * 7 / 31 = 45.2 -> 45.
-		if key.AccruedDays != 7 || key.AccruedCents != 45 || got.AccruedCents != 45 || got.AccruedAt != iso(now) {
+		// Accrued by 21.12 noon: 15.12 .. 21.12 12:00 = 6.5 -> 7 days, 400 * 7 / 31 = 90.3 -> 90.
+		if key.AccruedDays != 7 || key.AccruedCents != 90 || got.AccruedCents != 90 || got.AccruedAt != iso(now) {
 			t.Fatalf("accrued: %+v / %s %d", key, got.AccruedAt, got.AccruedCents)
 		}
 	})
@@ -110,6 +111,20 @@ func TestBuildProInvoicePreview(t *testing.T) {
 
 		if len(got.Lines) != 1 || got.Lines[0].Variant != ProInvoiceFirstMonth || got.TotalCents != 1000 || got.ExtraKeys != 0 {
 			t.Fatalf("trial lines: %+v", got)
+		}
+	})
+
+	t.Run("trial extra keys are free", func(t *testing.T) {
+		// decision 39: the fourth key is listed with zero amounts until PRO is paid
+		status := storage.ProStatus{Active: true, State: storage.ProStateTrial, Since: day(2026, 12, 21), Until: day(2027, 1, 4)}
+		got := BuildProInvoicePreview(now, status, keys, prices)
+
+		if len(got.Lines) != 2 || got.ExtraKeys != 1 || got.TotalCents != 1000 || got.AccruedCents != 0 {
+			t.Fatalf("trial with an extra key: %+v", got)
+		}
+
+		if key := got.Lines[1]; !key.Free || key.AmountCents != 0 || key.AccruedCents != 0 || key.KeyID != "k4" || key.Variant != "unlim" {
+			t.Fatalf("free line: %+v", key)
 		}
 	})
 
@@ -141,8 +156,8 @@ func TestBuildProInvoicePreview(t *testing.T) {
 			t.Fatalf("order: %+v", got.Lines)
 		}
 
-		// k3 started before the period: billed from 10.12, lived 10.12 .. 21.12 12:00 = 12 days so far, 200 * 12 / 31 = 77.
-		if got.Lines[1].Days != 26 || got.Lines[1].AmountCents != 168 || got.Lines[1].AccruedDays != 12 || got.Lines[1].AccruedCents != 77 {
+		// k3 (Unlim) started before the period: billed from 10.12, 400 * 26 / 31 = 335; lived 10.12 .. 21.12 12:00 = 12 days so far, 400 * 12 / 31 = 154.8 -> 155.
+		if got.Lines[1].Days != 26 || got.Lines[1].AmountCents != 335 || got.Lines[1].AccruedDays != 12 || got.Lines[1].AccruedCents != 155 {
 			t.Fatalf("k3: %+v", got.Lines[1])
 		}
 	})
@@ -150,6 +165,69 @@ func TestBuildProInvoicePreview(t *testing.T) {
 
 // The handler: bearer only, PRO only, and a partner outage leaves the
 // subscription line in place with keys_known false.
+// Decision 39, 2026-12-22: a key the brigadier switched off is billed up to
+// its switch-off day; once the partner drops it, the node's meta keeps it on
+// the estimate.
+func TestBuildProInvoicePreviewSwitchedOff(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	prices := DefaultProPrices()
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	iso := func(tm time.Time) string { return tm.Format(time.RFC3339) }
+	status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: day(2027, 1, 10), Since: day(2026, 11, 10)}
+
+	keys := []SocketKey{
+		{ID: "k4", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 15)), Label: "Петя"},
+		{ID: "k1", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
+		{ID: "k2", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
+		{ID: "k3", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 5))},
+	}
+
+	// k4 was taken on the 15th and switched off on the 18th: three days, all lived.
+	meta := map[string]storage.ProNetworkKeyMeta{"k4": {Kind: "unlim", ExpiresAt: iso(day(2027, 1, 15)), RevokeRequestedAt: iso(day(2026, 12, 18))}}
+
+	check := func(t *testing.T, got *ProInvoicePreview) {
+		t.Helper()
+
+		if got == nil || len(got.Lines) != 2 || got.ExtraKeys != 1 {
+			t.Fatalf("lines: %+v", got)
+		}
+
+		line := got.Lines[1]
+		if line.KeyID != "k4" || line.Days != 3 || line.AccruedDays != 3 || line.EndedAt != iso(day(2026, 12, 18)) {
+			t.Fatalf("switched-off line: %+v", line)
+		}
+
+		want := prorate(prices.ExtraUnlimCents, 3, 31)
+		if line.AmountCents != want || line.AccruedCents != want {
+			t.Fatalf("amount %d accrued %d, want %d", line.AmountCents, line.AccruedCents, want)
+		}
+	}
+
+	t.Run("still listed", func(t *testing.T) {
+		check(t, BuildProInvoicePreviewWithMeta(now, status, keys, meta, prices))
+	})
+
+	t.Run("dropped by the partner", func(t *testing.T) {
+		check(t, BuildProInvoicePreviewWithMeta(now, status, keys[1:], meta, prices))
+	})
+
+	t.Run("switched off before the period", func(t *testing.T) {
+		early := map[string]storage.ProNetworkKeyMeta{"k4": {Kind: "unlim", ExpiresAt: iso(day(2027, 1, 15)), RevokeRequestedAt: iso(day(2026, 12, 9))}}
+
+		got := BuildProInvoicePreviewWithMeta(now, status, keys, early, prices)
+		if got == nil || len(got.Lines) != 1 || got.ExtraKeys != 0 {
+			t.Fatalf("lines: %+v", got)
+		}
+	})
+
+	t.Run("without meta nothing changes", func(t *testing.T) {
+		got := BuildProInvoicePreviewWithMeta(now, status, keys, nil, prices)
+		if got == nil || len(got.Lines) != 2 || got.Lines[1].Days != 26 || got.Lines[1].EndedAt != "" {
+			t.Fatalf("lines: %+v", got)
+		}
+	})
+}
+
 func TestProInvoicesHandler(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	subject := "cd786657-0ba6-4ca8-bca9-4040b6788228"

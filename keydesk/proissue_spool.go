@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -72,11 +73,21 @@ type spoolRequest struct {
 	Kind      string `json:"kind"`
 	RequestID string `json:"request_id"`
 	CreatedAt string `json:"created_at"` // RFC 3339 UTC
+	Action    string `json:"action,omitempty"`
+	GoodID    string `json:"good_id,omitempty"`
 }
+
+// spoolGoodRe - what a partner good id may look like in a revoke request
+// ("rev-" + good id must fit spoolIDRe).
+var spoolGoodRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,60}$`)
 
 // Issue queues the request. 429 while an earlier one is still pending or the
 // interval has not passed; 202 queued otherwise.
 func (s *SpoolProIssuer) Issue(_ context.Context, req ProIssueRequest) (*ProIssueAnswer, error) {
+	if req.Action == ProIssueActionRevoke {
+		return s.revoke(req)
+	}
+
 	id := strings.TrimSpace(req.RequestID)
 	if id == "" || !spoolIDRe.MatchString(id) {
 		return nil, errors.New("spool: bad request id")
@@ -136,4 +147,47 @@ func (s *SpoolProIssuer) Issue(_ context.Context, req ProIssueRequest) (*ProIssu
 
 	return &ProIssueAnswer{Code: http.StatusAccepted, Status: ProIssueStatusQueued, Kind: req.Kind,
 		Message: "queued for the ministry; the key shows up within seconds"}, nil
+}
+
+// revoke queues a switch-off of one partner key. No interval and no "one
+// pending" rule: a switch-off must not wait behind a key request. The file
+// is named after the good id, so asking twice changes nothing (202 again).
+func (s *SpoolProIssuer) revoke(req ProIssueRequest) (*ProIssueAnswer, error) {
+	good := strings.TrimSpace(req.GoodID)
+	if good == "" || !spoolGoodRe.MatchString(good) {
+		return nil, errors.New("spool: bad good id")
+	}
+
+	id := "rev-" + good
+	now := s.now().UTC()
+	pending := filepath.Join(s.Dir, "pending")
+
+	if err := os.MkdirAll(pending, 0o700); err != nil {
+		return nil, fmt.Errorf("spool: %w", err)
+	}
+
+	queued := &ProIssueAnswer{Code: http.StatusAccepted, Status: ProIssueStatusQueued,
+		Message: "switch-off queued for the ministry; the key goes within seconds"}
+
+	if _, err := os.Stat(filepath.Join(pending, id+".json")); err == nil {
+		return queued, nil
+	}
+
+	payload, err := json.Marshal(spoolRequest{Action: ProIssueActionRevoke, GoodID: good, RequestID: id, CreatedAt: now.Format(time.RFC3339)})
+	if err != nil {
+		return nil, err
+	}
+
+	tmp := filepath.Join(pending, "."+id+".tmp")
+	if err := os.WriteFile(tmp, append(payload, '\n'), 0o600); err != nil {
+		return nil, fmt.Errorf("spool: %w", err)
+	}
+
+	if err := os.Rename(tmp, filepath.Join(pending, id+".json")); err != nil {
+		os.Remove(tmp)
+
+		return nil, fmt.Errorf("spool: %w", err)
+	}
+
+	return queued, nil
 }

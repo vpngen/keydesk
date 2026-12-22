@@ -80,6 +80,9 @@ type SocketKey struct {
 	Content   string `json:"content"`                  // good_content: the key page link, as the VIP cards get it
 	Label     string `json:"label,omitempty"`          // the brigadier's own name, from the node
 	SoldFor   int64  `json:"sold_for_cents,omitempty"` // the brigadier's sale price, from the node
+	// RevokeRequestedAt - the brigadier switched the key off from the keydesk
+	// (RFC 3339); the ministry is revoking it and it leaves the list soon.
+	RevokeRequestedAt string `json:"revoke_requested_at,omitempty"`
 }
 
 type socketKeysAnswer struct {
@@ -305,6 +308,7 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 			for i := range keys {
 				keys[i].Label = labels[keys[i].ID].Label
 				keys[i].SoldFor = labels[keys[i].ID].SoldFor
+				keys[i].RevokeRequestedAt = labels[keys[i].ID].RevokeRequestedAt
 			}
 		}
 

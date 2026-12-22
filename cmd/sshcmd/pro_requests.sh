@@ -3,7 +3,8 @@
 ### Run by the realm through ssh_spawner_command.sh as root:
 ###   prorequests [-ch] [-id <brigade_id_base32>]...   (no -id = every brigade home)
 ### Each brigade keydesk spools requests as /home/<id>/pro-requests/pending/<request>.json
-### (keydesk/proissue_spool.go). This script prints them as one JSON document and moves the
+### (keydesk/proissue_spool.go): a key request {kind, request_id} or, since decision 39, a
+### switch-off {action: "revoke", good_id, request_id}; both go up with "action" set. This script prints them as one JSON document and moves the
 ### files to /home/<id>/pro-requests/taken/ (root-owned), so a request is handed up once.
 ### The brigade id is the directory, never the file content. Files are user-controlled:
 ### only regular files are read, at most 4 KiB each, symlinked spool dirs are skipped.
@@ -61,7 +62,10 @@ for id in ${ids}; do
             *[!A-Za-z0-9_.-]*) continue ;;
         esac
         doc="$(head -c 4096 "${f}" | jq -c --arg b "${id}" \
-            'select((.kind == "basic" or .kind == "unlim") and (.request_id | type) == "string" and (.request_id | test("^[A-Za-z0-9_-]{1,64}$"))) | {brigade_id: $b, kind: .kind, request_id: .request_id, created_at: (.created_at // "")}' 2>/dev/null)" || doc=""
+            'select(((.request_id | type) == "string" and (.request_id | test("^[A-Za-z0-9_-]{1,64}$")))
+                    and ((((.action // "issue") == "issue") and (.kind == "basic" or .kind == "unlim"))
+                         or ((.action == "revoke") and (.good_id | type) == "string" and (.good_id | test("^[A-Za-z0-9_-]{1,60}$")))))
+             | {brigade_id: $b, action: (.action // "issue"), kind: (.kind // ""), good_id: (.good_id // ""), request_id: .request_id, created_at: (.created_at // "")}' 2>/dev/null)" || doc=""
         if [ -z "${doc}" ]; then
             echo "${id}: ${name}: not a request, dropped" >&2
             rm -f "${f}"

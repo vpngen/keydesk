@@ -21,12 +21,14 @@ import (
 const ProInvoicesPath = "/pro/invoices"
 
 // Price knobs (env, cents). The defaults are the decided prices of
-// PRO_STATE_TRIAL.md decision 24; the extra key price is Yusup's figure,
-// not yet confirmed by Nataliia.
+// PRO_STATE_TRIAL.md decision 24 and the PRO guide (Nataliia, confirmed by
+// Yusup 2026-12-22): a key beyond the included three costs 2 EUR a month
+// when Basic and 4 EUR when Unlim.
 const (
 	ProPriceEnvSubscription = "PRO_SUBSCRIPTION_CENTS"
 	ProPriceEnvFirstMonth   = "PRO_FIRST_MONTH_CENTS"
-	ProPriceEnvExtraKey     = "PRO_EXTRA_KEY_CENTS"
+	ProPriceEnvExtraBasic   = "PRO_EXTRA_BASIC_CENTS"
+	ProPriceEnvExtraUnlim   = "PRO_EXTRA_UNLIM_CENTS"
 	ProPriceEnvIncludedKeys = "PRO_INCLUDED_KEYS"
 	ProPriceEnvCurrency     = "PRO_CURRENCY"
 
@@ -38,15 +40,27 @@ const (
 type ProPrices struct {
 	SubscriptionCents int64  `json:"subscription_cents"` // every month after the first
 	FirstMonthCents   int64  `json:"first_month_cents"`  // the first paid month (discount)
-	ExtraKeyCents     int64  `json:"extra_key_cents"`    // one key beyond IncludedKeys, full month
+	ExtraBasicCents   int64  `json:"extra_basic_cents"`  // a Basic key beyond IncludedKeys, full month
+	ExtraUnlimCents   int64  `json:"extra_unlim_cents"`  // an Unlim key beyond IncludedKeys, full month
 	IncludedKeys      int    `json:"included_keys"`      // keys covered by the subscription
 	Currency          string `json:"currency"`
 }
 
-// DefaultProPrices - decision 24: 20 EUR a month, 10 EUR the first month,
-// three keys included, 2 EUR a month for every further key.
+// DefaultProPrices - decision 24 and the PRO guide: 20 EUR a month, 10 EUR
+// the first month, three keys included, 2 EUR a month for a further Basic
+// key and 4 EUR for a further Unlim one.
 func DefaultProPrices() ProPrices {
-	return ProPrices{SubscriptionCents: 2000, FirstMonthCents: 1000, ExtraKeyCents: 200, IncludedKeys: 3, Currency: "EUR"}
+	return ProPrices{SubscriptionCents: 2000, FirstMonthCents: 1000, ExtraBasicCents: 200, ExtraUnlimCents: 400, IncludedKeys: 3, Currency: "EUR"}
+}
+
+// ExtraCents - the monthly price of one key beyond the included set by its
+// kind; a kind this build does not know is priced as Basic.
+func (p ProPrices) ExtraCents(kind string) int64 {
+	if kind == ProKeyKindUnlim {
+		return p.ExtraUnlimCents
+	}
+
+	return p.ExtraBasicCents
 }
 
 // ProPricesFromEnv - the defaults overridden by the env (getenv is os.Getenv
@@ -62,7 +76,8 @@ func ProPricesFromEnv(getenv func(string) string) ProPrices {
 
 	readCents(ProPriceEnvSubscription, &prices.SubscriptionCents)
 	readCents(ProPriceEnvFirstMonth, &prices.FirstMonthCents)
-	readCents(ProPriceEnvExtraKey, &prices.ExtraKeyCents)
+	readCents(ProPriceEnvExtraBasic, &prices.ExtraBasicCents)
+	readCents(ProPriceEnvExtraUnlim, &prices.ExtraUnlimCents)
 
 	if v, err := strconv.Atoi(strings.TrimSpace(getenv(ProPriceEnvIncludedKeys))); err == nil && v >= 0 && v <= 1000 {
 		prices.IncludedKeys = v
@@ -97,6 +112,10 @@ type ProInvoiceLine struct {
 	// on the invoice date (decision 36).
 	AccruedDays  int   `json:"accrued_days,omitempty"`
 	AccruedCents int64 `json:"accrued_cents"`
+	Free         bool  `json:"free,omitempty"` // trial: the key costs nothing until PRO is paid (decision 39)
+	// EndedAt - the brigadier switched the key off on this day (RFC 3339):
+	// billed up to it, the lived days stay (decision 39, 2026-12-22).
+	EndedAt string `json:"ended_at,omitempty"`
 }
 
 // ProInvoicePreview - the next invoice as the node expects it.
@@ -176,21 +195,31 @@ func proInvoicePeriod(now time.Time, status storage.ProStatus) (time.Time, time.
 	return to.AddDate(0, -1, 0), to
 }
 
+// endedAt - the switch-off day of a life as the line carries it ("" = alive).
+func endedAt(life proKeyLife) string {
+	if life.ended.IsZero() {
+		return ""
+	}
+
+	return life.ended.UTC().Format(time.RFC3339)
+}
+
 type proKeyLife struct {
 	key    SocketKey
 	issue  time.Time
 	expiry time.Time
-	known  bool // the partner gave an expiry
+	known  bool      // the partner gave an expiry
+	ended  time.Time // switched off by the brigadier (zero = alive)
 }
 
 // proKeyLives - the keys in issue order: the partner's feed has no issue date,
 // but a key lives proKeyLifeMonths from issue, so issue = expiry - that.
 // Keys without an expiry are treated as the oldest.
-func proKeyLives(keys []SocketKey) []proKeyLife {
+func proKeyLives(keys []SocketKey, ended map[string]time.Time) []proKeyLife {
 	lives := make([]proKeyLife, 0, len(keys))
 
 	for _, k := range keys {
-		life := proKeyLife{key: k}
+		life := proKeyLife{key: k, ended: ended[k.ID]}
 		if exp, err := time.Parse(time.RFC3339, k.ExpiresAt); err == nil {
 			life.expiry = exp.UTC()
 			life.issue = life.expiry.AddDate(0, -proKeyLifeMonths, 0)
@@ -226,8 +255,41 @@ func proKeyLives(keys []SocketKey) []proKeyLife {
 // price is the monthly price over the days of the month, the issue day
 // counts). Nil when PRO is not active.
 func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []SocketKey, prices ProPrices) *ProInvoicePreview {
+	return BuildProInvoicePreviewWithMeta(now, status, keys, nil, prices)
+}
+
+// BuildProInvoicePreviewWithMeta is BuildProInvoicePreview that also knows
+// the node's key meta: a key the brigadier switched off (revoke_requested_at)
+// is billed up to that day, and once the partner has dropped it from the
+// list it still appears from the meta (kind and expiry kept there), so the
+// days it lived stay on the estimate (decision 39, 2026-12-22).
+func BuildProInvoicePreviewWithMeta(now time.Time, status storage.ProStatus, keys []SocketKey, meta map[string]storage.ProNetworkKeyMeta, prices ProPrices) *ProInvoicePreview {
 	if !status.Active {
 		return nil
+	}
+
+	ended := map[string]time.Time{}
+	listed := map[string]bool{}
+
+	for _, k := range keys {
+		listed[k.ID] = true
+	}
+
+	for id, m := range meta {
+		if m.RevokeRequestedAt == "" {
+			continue
+		}
+
+		at, err := time.Parse(time.RFC3339, m.RevokeRequestedAt)
+		if err != nil {
+			continue
+		}
+
+		ended[id] = at.UTC()
+
+		if !listed[id] && m.Kind != "" {
+			keys = append(keys, SocketKey{ID: id, Kind: m.Kind, ExpiresAt: m.ExpiresAt, Label: m.Label, RevokeRequestedAt: m.RevokeRequestedAt})
+		}
 	}
 
 	now = now.UTC()
@@ -259,16 +321,19 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 
 	preview.Lines = []ProInvoiceLine{subscription}
 
-	for i, life := range proKeyLives(keys) {
+	for i, life := range proKeyLives(keys, ended) {
 		if i < prices.IncludedKeys {
 			continue
 		}
 
 		// A key without dates is billed for the whole month; so far it has
-		// lived the elapsed part of the period.
+		// lived the elapsed part of the period. A switched-off key ends on
+		// its switch-off day instead.
 		days, soFar := monthDays, ceilDays(now.Sub(from))
+
+		start, end := from, to
 		if life.known {
-			start, end := life.issue, life.expiry
+			start, end = life.issue, life.expiry
 			if start.Before(from) {
 				start = from
 			}
@@ -276,7 +341,13 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 			if end.After(to) {
 				end = to
 			}
+		}
 
+		if !life.ended.IsZero() && life.ended.Before(end) {
+			end = life.ended
+		}
+
+		if life.known || !life.ended.IsZero() {
 			days = ceilDays(end.Sub(start))
 			if days > monthDays {
 				days = monthDays
@@ -290,7 +361,7 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 			soFar = ceilDays(lived.Sub(start))
 		}
 
-		if days == 0 {
+		if days <= 0 {
 			continue
 		}
 
@@ -305,10 +376,18 @@ func BuildProInvoicePreview(now time.Time, status storage.ProStatus, keys []Sock
 			Label:        life.key.Label,
 			Days:         days,
 			PeriodDays:   monthDays,
-			AmountCents:  prorate(prices.ExtraKeyCents, days, monthDays),
+			AmountCents:  prorate(prices.ExtraCents(life.key.Kind), days, monthDays),
 			AccruedDays:  soFar,
-			AccruedCents: prorate(prices.ExtraKeyCents, soFar, monthDays),
+			AccruedCents: prorate(prices.ExtraCents(life.key.Kind), soFar, monthDays),
+			EndedAt:      endedAt(life),
 		})
+		// Decision 39: extra keys are free in the trial; the line stays so the
+		// brigadier sees what starts costing from the paid start.
+		if state == storage.ProStateTrial {
+			line := &preview.Lines[len(preview.Lines)-1]
+			line.AmountCents, line.AccruedCents, line.Free = 0, 0, true
+		}
+
 		preview.ExtraKeys++
 	}
 
@@ -363,18 +442,23 @@ func ProInvoicesHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAut
 			keys = append([]SocketKey(nil), keys...) // the source hands out its cache
 		}
 
-		if meta != nil && len(keys) > 0 {
-			labels, err := meta.ProNetworkKeysMeta()
+		var labels map[string]storage.ProNetworkKeyMeta
+
+		if meta != nil {
+			var err error
+
+			labels, err = meta.ProNetworkKeysMeta()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "pro invoices: meta: %s\n", err)
 			}
 
 			for i := range keys {
 				keys[i].Label = labels[keys[i].ID].Label
+				keys[i].RevokeRequestedAt = labels[keys[i].ID].RevokeRequestedAt
 			}
 		}
 
-		answer.Next = BuildProInvoicePreview(time.Now(), current, keys, prices)
+		answer.Next = BuildProInvoicePreviewWithMeta(time.Now(), current, keys, labels, prices)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")

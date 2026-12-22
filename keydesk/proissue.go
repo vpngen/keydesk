@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,20 +27,30 @@ import (
 // knows which brigade is calling from the connecting unix user, talks to the
 // ministry over SSH with the node's key, and hands the ministry's answer back
 // unchanged. The ministry decides (state, limits, cap, the partner call); this
-// handler only refuses early what it can see itself (PRO off, not paid, bad
-// kind) and passes the ministry's JSON through with its HTTP-like code.
+// handler only refuses early what it can see itself (PRO off, PRO not active,
+// the trial cap of the kind, bad kind) and passes the ministry's JSON through
+// with its HTTP-like code.
 
 const (
 	// ProIssuerSocketEnv - where the helper listens; DefaultProIssuerSocket when unset.
-	ProIssuerSocketEnv      = "PRO_ISSUER_SOCKET"
-	DefaultProIssuerSocket  = "/run/vgkeydesk-issuer/sock"
-	proIssueTimeout         = 40 * time.Second // the helper's own SSH timeout is shorter
-	proIssueBodyMax         = 1024
-	proIssueAnswerMax       = 64 * 1024
-	ProIssueStatusIssuerOff = "issuer_off" // 503: no helper on this node, use the bot instead
-	ProIssueStatusNotPro    = "not_pro"    // 403
-	ProIssueStatusNotPaid   = "not_paid"   // 409, same word as the ministry's
-	ProIssueStatusBadArgs   = "bad_args"   // 400
+	ProIssuerSocketEnv       = "PRO_ISSUER_SOCKET"
+	DefaultProIssuerSocket   = "/run/vgkeydesk-issuer/sock"
+	proIssueTimeout          = 40 * time.Second // the helper's own SSH timeout is shorter
+	proIssueBodyMax          = 1024
+	proIssueAnswerMax        = 64 * 1024
+	ProIssueStatusIssuerOff  = "issuer_off"  // 503: no helper on this node, use the bot instead
+	ProIssueStatusNotPro     = "not_pro"     // 403
+	ProIssueStatusNotPaid    = "not_paid"    // 409, same word as the ministry's
+	ProIssueStatusCapReached = "cap_reached" // 423, same word as the ministry's: the trial cap of the kind
+	ProIssueStatusBadArgs    = "bad_args"    // 400
+
+	// Trial caps (decision 39): a trial may hold this many keys of a kind
+	// beyond the included set, free. The ministry enforces the same caps; the
+	// node answers early from the partner list so the web can say so at once.
+	ProTrialEnvMaxBasic = "PRO_TRIAL_MAX_BASIC"
+	ProTrialEnvMaxUnlim = "PRO_TRIAL_MAX_UNLIM"
+	ProIncludedKindEnv  = "PRO_INCLUDED_KIND"
+	DefaultProTrialMax  = 20
 
 	ProKeyKindBasic = "basic"
 	ProKeyKindUnlim = "unlim"
@@ -49,7 +60,18 @@ const (
 type ProIssueRequest struct {
 	Kind      string `json:"kind"`
 	RequestID string `json:"request_id"`
+	// Action "" / issue asks for a new key of Kind; revoke switches the
+	// partner key GoodID off (decision 39: the brigadier may deactivate a
+	// key from the keydesk, the lived days stay on the invoice).
+	Action string `json:"action,omitempty"`
+	GoodID string `json:"good_id,omitempty"`
 }
+
+// Actions of a ProIssueRequest.
+const (
+	ProIssueActionIssue  = "issue"
+	ProIssueActionRevoke = "revoke"
+)
 
 // ProIssueAnswer is the ministry's answer (cmd/prokey), passed through to the web.
 type ProIssueAnswer struct {
@@ -62,6 +84,69 @@ type ProIssueAnswer struct {
 	Stored    bool   `json:"stored,omitempty"`
 	Active    int    `json:"active,omitempty"`
 	Until     string `json:"until,omitempty"`
+	Max       int    `json:"max,omitempty"` // cap_reached in trial: the cap of the kind
+}
+
+// ProTrialCaps - how many keys of each kind a trial may hold beyond the
+// included set (the included keys are of IncludedKind and do not count).
+type ProTrialCaps struct {
+	Basic        int
+	Unlim        int
+	Included     int
+	IncludedKind string
+}
+
+// ProTrialCapsFromEnv reads PRO_TRIAL_MAX_BASIC / PRO_TRIAL_MAX_UNLIM (default
+// DefaultProTrialMax, 0 closes the kind in trial), PRO_INCLUDED_KEYS and
+// PRO_INCLUDED_KIND (default 3 Unlim), the same knobs the ministry reads.
+func ProTrialCapsFromEnv(getenv func(string) string) ProTrialCaps {
+	caps := ProTrialCaps{Basic: DefaultProTrialMax, Unlim: DefaultProTrialMax, Included: DefaultProPrices().IncludedKeys, IncludedKind: ProKeyKindUnlim}
+
+	read := func(name string, dst *int, max int) {
+		if v, err := strconv.Atoi(strings.TrimSpace(getenv(name))); err == nil && v >= 0 && v <= max {
+			*dst = v
+		}
+	}
+
+	read(ProTrialEnvMaxBasic, &caps.Basic, 10000)
+	read(ProTrialEnvMaxUnlim, &caps.Unlim, 10000)
+	read(ProPriceEnvIncludedKeys, &caps.Included, 1000)
+
+	if k := strings.ToLower(strings.TrimSpace(getenv(ProIncludedKindEnv))); k == ProKeyKindBasic || k == ProKeyKindUnlim {
+		caps.IncludedKind = k
+	}
+
+	return caps
+}
+
+// Max is the cap of a kind.
+func (c ProTrialCaps) Max(kind string) int {
+	if kind == ProKeyKindUnlim {
+		return c.Unlim
+	}
+
+	return c.Basic
+}
+
+// Extra counts the brigade's keys of the kind beyond the included set, and
+// all its keys of the kind.
+func (c ProTrialCaps) Extra(kind string, keys []SocketKey) (extra, active int) {
+	for _, k := range keys {
+		if k.Kind == kind {
+			active++
+		}
+	}
+
+	extra = active
+	if kind == c.IncludedKind {
+		extra -= c.Included
+	}
+
+	if extra < 0 {
+		extra = 0
+	}
+
+	return extra, active
 }
 
 // ProIssuer asks for a key; the production one is the unix socket of the helper.
@@ -175,7 +260,7 @@ func writeProIssueAnswer(w http.ResponseWriter, code int, answer ProIssueAnswer)
 // from the helper. A nil issuer or an unreachable helper is 503 issuer_off,
 // the web falls back to the bot. On a 200 the key cache is dropped so the
 // next list shows the new key as soon as the partner lists it.
-func ProIssueHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, status func() storage.ProStatus, issuer ProIssuer) http.Handler {
+func ProIssueHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthorizer, status func() storage.ProStatus, issuer ProIssuer, caps ProTrialCaps) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -204,8 +289,8 @@ func ProIssueHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthor
 			writeProIssueAnswer(w, http.StatusForbidden, ProIssueAnswer{Status: ProIssueStatusNotPro, Message: "PRO keys are a PRO feature"})
 
 			return
-		case current.State != storage.ProStatePaid:
-			writeProIssueAnswer(w, http.StatusConflict, ProIssueAnswer{Status: ProIssueStatusNotPaid, Message: "a trial has the included keys only; extra keys come with a paid PRO"})
+		case current.State != storage.ProStatePaid && current.State != storage.ProStateTrial:
+			writeProIssueAnswer(w, http.StatusConflict, ProIssueAnswer{Status: ProIssueStatusNotPaid, Message: "extra keys come with an active PRO; this one is " + current.State})
 
 			return
 		}
@@ -222,6 +307,19 @@ func ProIssueHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuthor
 			writeProIssueAnswer(w, http.StatusBadRequest, ProIssueAnswer{Status: ProIssueStatusBadArgs, Message: "kind must be basic or unlim"})
 
 			return
+		}
+
+		// Trial (decision 39): extra keys are free within the cap of the kind.
+		// Counted on the partner list the node has; the ministry counts again.
+		if current.State == storage.ProStateTrial && src != nil {
+			if keys, err := src.Keys(r.Context()); err != nil {
+				fmt.Fprintf(os.Stderr, "pro issue: trial cap: keys: %s\n", err)
+			} else if extra, active := caps.Extra(kind, keys); extra >= caps.Max(kind) {
+				writeProIssueAnswer(w, http.StatusLocked, ProIssueAnswer{Status: ProIssueStatusCapReached, Kind: kind, Active: active, Max: caps.Max(kind),
+					Message: fmt.Sprintf("a trial may hold %d extra %s keys, this brigade has %d", caps.Max(kind), kind, extra)})
+
+				return
+			}
 		}
 
 		if issuer == nil {

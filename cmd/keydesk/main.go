@@ -445,11 +445,23 @@ func initSwaggerAPI(
 	// brigade's directory for the ministry's poll through the realm
 	// (keydesk/proissue_spool.go); PRO_ISSUER_MODE=socket uses the issuer
 	// helper instead. The keydesk holds no ministry credential either way.
+	proIssuer := keydesk.NewProIssuerFromEnv(filepath.Dir(db.BrigadeFilename), os.Getenv)
 	handler = keydesk.ProIssueMiddleware(keydesk.ProIssueHandler(
 		networkKeys,
 		authorizer,
 		db.ProStatus,
-		keydesk.NewProIssuerFromEnv(filepath.Dir(db.BrigadeFilename), os.Getenv),
+		proIssuer,
+		keydesk.ProTrialCapsFromEnv(os.Getenv),
+	))(handler)
+	// The brigadier switches a PRO key off from the keydesk (decision 39):
+	// the same channel to the ministry, the node remembers the ask so the
+	// invoice estimate keeps the lived days (keydesk/prorevoke.go).
+	handler = keydesk.ProRevokeMiddleware(keydesk.ProRevokeHandler(
+		networkKeys,
+		authorizer,
+		db.ProStatus,
+		proIssuer,
+		db,
 	))(handler)
 	// PRO invoices: a preliminary estimate of the next subscription invoice
 	// from the same key list and the price knobs (keydesk/proinvoice.go); the

@@ -43,11 +43,12 @@ func TestProIssueHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// a partner that counts list fetches: the cache must be dropped after an issue
-	fetches := 0
+	// a partner that counts list fetches: the cache must be dropped after an issue;
+	// goods is what it lists (the trial cap counts them)
+	fetches, goods := 0, ""
 	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fetches++
-		w.Write([]byte(`{"result":"success","data":[]}`))
+		w.Write([]byte(`{"result":"success","data":[` + goods + `]}`))
 	}))
 	defer partner.Close()
 
@@ -58,7 +59,8 @@ func TestProIssueHandler(t *testing.T) {
 	status := storage.ProStatus{Active: true, State: storage.ProStatePaid}
 	fake := &fakeProIssuer{answer: &ProIssueAnswer{Code: 200, Status: "issued", Kind: "unlim", KeyName: "VPN_7_1", Stored: true, Active: 4}}
 
-	h := ProIssueMiddleware(ProIssueHandler(src, authorizer, func() storage.ProStatus { return status }, fake))(http.NotFoundHandler())
+	caps := ProTrialCaps{Basic: 1, Unlim: 20, Included: 3, IncludedKind: ProKeyKindUnlim}
+	h := ProIssueMiddleware(ProIssueHandler(src, authorizer, func() storage.ProStatus { return status }, fake, caps))(http.NotFoundHandler())
 
 	call := func(method, bearer, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, SocketKeysPath, strings.NewReader(body))
@@ -98,10 +100,35 @@ func TestProIssueHandler(t *testing.T) {
 		t.Fatalf("bad body: %d", rec.Code)
 	}
 
-	// trial: refused here, the helper is never asked
+	// trial (decision 39): extras go to the helper while the brigade is under the cap of the kind
 	status.State = storage.ProStateTrial
+	if rec := call(http.MethodPost, token, `{"kind":"basic"}`); rec.Code != http.StatusOK || len(fake.got) != 1 {
+		t.Fatalf("trial basic: %d %s %v", rec.Code, rec.Body.String(), fake.got)
+	}
+
+	fake.got = nil
+
+	// one Basic at the partner against a cap of one: refused here with the cap, the helper is never asked
+	goods = `{"user_id":"` + subject + `","good_id":"b1","good_content":"x","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"}`
+	src.Forget()
+
+	rec := call(http.MethodPost, token, `{"kind":"basic"}`)
+	if a := decode(rec); rec.Code != http.StatusLocked || a.Status != ProIssueStatusCapReached || a.Max != 1 || a.Active != 1 || a.Kind != ProKeyKindBasic || len(fake.got) != 0 {
+		t.Fatalf("trial cap: %d %+v %v", rec.Code, a, fake.got)
+	}
+
+	// Unlim: the included three never count, the cap of 20 is far
+	if rec := call(http.MethodPost, token, `{"kind":"unlim"}`); rec.Code != http.StatusOK || len(fake.got) != 1 || fake.got[0].Kind != ProKeyKindUnlim {
+		t.Fatalf("trial unlim: %d %s %v", rec.Code, rec.Body.String(), fake.got)
+	}
+
+	fake.got, goods = nil, ""
+	src.Forget()
+
+	// an ended PRO: refused here
+	status.State = "expired"
 	if rec := call(http.MethodPost, token, `{"kind":"basic"}`); rec.Code != http.StatusConflict || decode(rec).Status != ProIssueStatusNotPaid || len(fake.got) != 0 {
-		t.Fatalf("trial: %d %s %v", rec.Code, rec.Body.String(), fake.got)
+		t.Fatalf("expired: %d %s %v", rec.Code, rec.Body.String(), fake.got)
 	}
 
 	status.Active = false
@@ -112,11 +139,12 @@ func TestProIssueHandler(t *testing.T) {
 	status = storage.ProStatus{Active: true, State: storage.ProStatePaid}
 
 	// warm the cache, issue, the next list fetches again
+	fetches = 0
 	if _, err := src.Keys(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := call(http.MethodPost, token, `{"kind":"UNLIM"}`)
+	rec = call(http.MethodPost, token, `{"kind":"UNLIM"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("issue: %d %s", rec.Code, rec.Body.String())
 	}
@@ -154,7 +182,7 @@ func TestProIssueHandler(t *testing.T) {
 		t.Fatalf("helper down: %d %s", rec.Code, rec.Body.String())
 	}
 
-	hNil := ProIssueMiddleware(ProIssueHandler(src, authorizer, func() storage.ProStatus { return status }, nil))(http.NotFoundHandler())
+	hNil := ProIssueMiddleware(ProIssueHandler(src, authorizer, func() storage.ProStatus { return status }, nil, caps))(http.NotFoundHandler())
 	req := httptest.NewRequest(http.MethodPost, SocketKeysPath, strings.NewReader(`{"kind":"basic"}`))
 	req.Header.Set("Authorization", "Bearer "+token)
 	recNil := httptest.NewRecorder()

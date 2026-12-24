@@ -59,7 +59,7 @@ func TestProIssueHandler(t *testing.T) {
 	status := storage.ProStatus{Active: true, State: storage.ProStatePaid}
 	fake := &fakeProIssuer{answer: &ProIssueAnswer{Code: 200, Status: "issued", Kind: "unlim", KeyName: "VPN_7_1", Stored: true, Active: 4}}
 
-	caps := ProTrialCaps{Basic: 1, Unlim: 20, Included: 3, IncludedKind: ProKeyKindUnlim}
+	caps := ProKeyCaps{Basic: 1, Unlim: 20, PaidBasic: 2, PaidUnlim: 200, Included: 3, IncludedKind: ProKeyKindUnlim}
 	h := ProIssueMiddleware(ProIssueHandler(src, authorizer, func() storage.ProStatus { return status }, fake, caps))(http.NotFoundHandler())
 
 	call := func(method, bearer, body string) *httptest.ResponseRecorder {
@@ -120,6 +120,25 @@ func TestProIssueHandler(t *testing.T) {
 	// Unlim: the included three never count, the cap of 20 is far
 	if rec := call(http.MethodPost, token, `{"kind":"unlim"}`); rec.Code != http.StatusOK || len(fake.got) != 1 || fake.got[0].Kind != ProKeyKindUnlim {
 		t.Fatalf("trial unlim: %d %s %v", rec.Code, rec.Body.String(), fake.got)
+	}
+
+	fake.got, goods = nil, ""
+	src.Forget()
+
+	// paid (2026-12-24): all keys of the kind count against the paid cap, two Basic here
+	status.State = storage.ProStatePaid
+	goods = `{"user_id":"` + subject + `","good_id":"b1","good_content":"x","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"},` +
+		`{"user_id":"` + subject + `","good_id":"b2","good_content":"y","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"}`
+	src.Forget()
+
+	rec = call(http.MethodPost, token, `{"kind":"basic"}`)
+	if a := decode(rec); rec.Code != http.StatusLocked || a.Status != ProIssueStatusCapReached || a.Max != 2 || a.Active != 2 || a.Kind != ProKeyKindBasic || len(fake.got) != 0 || !strings.Contains(a.Message, "paid brigade") {
+		t.Fatalf("paid cap: %d %+v %v", rec.Code, a, fake.got)
+	}
+
+	// Unlim is far from its paid cap: through to the helper
+	if rec := call(http.MethodPost, token, `{"kind":"unlim"}`); rec.Code != http.StatusOK || len(fake.got) != 1 || fake.got[0].Kind != ProKeyKindUnlim {
+		t.Fatalf("paid unlim: %d %s %v", rec.Code, rec.Body.String(), fake.got)
 	}
 
 	fake.got, goods = nil, ""

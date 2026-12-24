@@ -191,6 +191,14 @@ contents:
   dst: /etc/systemd/system/vgkeydesk@.service
 - src: keydesk/systemd/vgkeydesk-issuer.service
   dst: /etc/systemd/system/vgkeydesk-issuer.service
+# sudo rule for the realm's user: the PRO dispatcher verbs (turnon_pro.sh, pro_requests.sh);
+# sudoers wants 0440 root:root, see debpkg/sudoers/_serega_-pro
+- src: keydesk/debpkg/sudoers/_serega_-pro
+  dst: /etc/sudoers.d/_serega_-pro
+  file_info:
+    mode: 0440
+    owner: root
+    group: root
 
 overrides:
   deb:

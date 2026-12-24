@@ -23,25 +23,25 @@ import (
 //
 //	<dbDir>/pro-requests/pending/<request_id>.json   written here
 //	<dbDir>/pro-requests/taken/                      root-owned, filled by the collector
-//	<dbDir>/pro-requests/last                        the last request time (local interval)
+//	<dbDir>/pro-requests/last                        the last request time (local interval, off by default)
 
 const (
 	ProIssuerModeEnv      = "PRO_ISSUER_MODE" // spool (default) | socket | off
 	ProIssuerModeSpool    = "spool"
 	ProIssuerModeSocket   = "socket"
 	ProIssuerModeOff      = "off"
-	ProIssueIntervalEnv   = "PRO_KEY_ISSUE_MINUTES" // local interval between requests, the ministry's knob of the same name
+	ProIssueIntervalEnv   = "PRO_KEY_ISSUE_MINUTES" // local interval between requests, the ministry's knob of the same name; 0 = off
 	ProIssueSpoolDirName  = "pro-requests"
 	ProIssueStatusQueued  = "queued"         // 202: on its way to the ministry
 	ProIssueStatusPending = "already_queued" // 429: a request is still waiting to be collected
 	ProIssueStatusTooSoon = "rate_limited"   // 429: same word as the ministry's
-	defaultIssueInterval  = 10 * time.Minute
+	defaultIssueInterval  = time.Duration(0) // off since 2026-12-24 (Yusup): the caps per kind bound a brigade, "one pending at a time" stops double clicks
 )
 
 // SpoolProIssuer writes requests for the collector.
 type SpoolProIssuer struct {
 	Dir      string        // <dbDir>/pro-requests
-	Interval time.Duration // one request per this much, locally (the ministry has the same rule and the daily cap)
+	Interval time.Duration // one request per this much, locally; 0 = off (the ministry has the same knob)
 	now      func() time.Time
 }
 

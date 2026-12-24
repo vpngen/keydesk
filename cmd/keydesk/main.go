@@ -451,7 +451,7 @@ func initSwaggerAPI(
 		authorizer,
 		db.ProStatus,
 		proIssuer,
-		keydesk.ProTrialCapsFromEnv(os.Getenv),
+		keydesk.ProKeyCapsFromEnv(os.Getenv),
 	))(handler)
 	// The brigadier switches a PRO key off from the keydesk (decision 39):
 	// the same channel to the ministry, the node remembers the ask so the

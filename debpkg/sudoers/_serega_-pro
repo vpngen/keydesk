@@ -1,0 +1,6 @@
+# PRO verbs of the node dispatcher (cmd/sshcmd/ssh_spawner_command.sh): the realm's user runs
+# them as root. The base rule (create/destroy/replace brigade, turnon_vip.sh) is provisioned by
+# the node infrastructure in /etc/sudoers.d/_serega_; this file adds what PRO needs, so a node
+# that gets the PRO keydesk deb switches PRO on and hands key requests up without a hand edit
+# (2026-12-18 and 2026-12-22 the relay failed on fresh nodes for the lack of this line).
+_serega_          ALL=(ALL) NOPASSWD: /opt/vgkeydesk/turnon_pro.sh,/opt/vgkeydesk/pro_requests.sh

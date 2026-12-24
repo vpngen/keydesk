@@ -100,8 +100,10 @@ func TestSocketKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(answ.Keys) != 2 || answ.Keys[0].ID != "k1" || answ.Keys[0].Kind != "basic" || answ.Keys[0].ExpiresAt != "2027-01-18T15:52:41Z" ||
-		answ.Keys[1].ID != "k2" || answ.Keys[1].Kind != "unlim" || answ.Keys[1].Content != "https://s3/g19n.html?search=bbb" {
+	// the VIP subscription's own key comes back as kind vip, in the partner's order
+	if len(answ.Keys) != 3 || answ.Keys[0].ID != "k1" || answ.Keys[0].Kind != "basic" || answ.Keys[0].ExpiresAt != "2027-01-18T15:52:41Z" ||
+		answ.Keys[1].ID != "k2" || answ.Keys[1].Kind != "unlim" || answ.Keys[1].Content != "https://s3/g19n.html?search=bbb" ||
+		answ.Keys[2].ID != "v1" || answ.Keys[2].Kind != ProKeyKindVIP || answ.Keys[2].ProductID != "fafe1be0-79c8-4c1c-8351-a4c3947e5e50" || answ.Keys[2].Content != "https://s3/g19n.html?search=vip" {
 		t.Fatalf("keys: %+v", answ.Keys)
 	}
 
@@ -168,7 +170,8 @@ func TestSocketKeysRename(t *testing.T) {
 
 	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"result":"success","data":[
-		 {"user_id":"` + subject + `","good_id":"k1","good_content":"https://s3/g19n.html?search=aaa","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"}]}`))
+		 {"user_id":"` + subject + `","good_id":"k1","good_content":"https://s3/g19n.html?search=aaa","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"},
+		 {"user_id":"` + subject + `","good_id":"v1","good_content":"https://s3/g19n.html?search=vip","product_id":"15fdbb90-c1eb-4722-b95b-123d26cdebc7"}]}`))
 	}))
 	defer partner.Close()
 
@@ -206,12 +209,16 @@ func TestSocketKeysRename(t *testing.T) {
 
 	rec := call(http.MethodGet, SocketKeysPath, "")
 	var answer socketKeysAnswer
-	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || len(answer.Keys) != 1 || answer.Keys[0].Label != "Офис, роутер" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || len(answer.Keys) != 2 || answer.Keys[0].Label != "Офис, роутер" || answer.Keys[1].Kind != ProKeyKindVIP {
 		t.Fatalf("GET with label: %d %s (%v)", rec.Code, rec.Body, err)
 	}
 
 	if rec := call(http.MethodPatch, SocketKeysPath+"/nope", `{"label":"x"}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("foreign id: %d", rec.Code)
+	}
+	// a vip key is the partner's: read-only, no label and no price here
+	if rec := call(http.MethodPatch, SocketKeysPath+"/v1", `{"label":"x"}`); rec.Code != http.StatusConflict || len(meta.labels) != 1 {
+		t.Fatalf("vip key annotated: %d %+v", rec.Code, meta.labels)
 	}
 	if rec := call(http.MethodPatch, SocketKeysPath+"/k1", `{"note":"x"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("no label: %d", rec.Code)
@@ -242,5 +249,62 @@ func TestSocketKeysRename(t *testing.T) {
 	h2.ServeHTTP(rec2, req)
 	if rec2.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("nil meta PATCH: %d", rec2.Code)
+	}
+}
+
+// A brigade bound to another billing user (proon -user, ministry billinguser):
+// the node asks the partner with that user as the token's sub and keeps that
+// user's goods, not the ones of its own obfuscated id.
+func TestSocketKeysBoundUser(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	own := "cd786657-0ba6-4ca8-bca9-4040b6788228"
+	bound := "994c1e8f-cce6-4a4d-b28c-57943b8822ec"
+
+	var seenSub string
+	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		parts := strings.Split(tok, ".")
+		if len(parts) != 3 {
+			t.Fatalf("no bearer to the partner: %q", tok)
+		}
+		payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		var claims map[string]any
+		json.Unmarshal(payload, &claims)
+		seenSub, _ = claims["sub"].(string)
+		w.Write([]byte(`{"result":"success","data":[
+		 {"user_id":"` + own + `","good_id":"mine","good_content":"https://s3/g19n.html?search=aaa","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb"},
+		 {"user_id":"` + bound + `","good_id":"theirs","good_content":"https://s3/g19n.html?search=bbb","product_id":"ad5de1de-b48f-474a-9987-7bb567f38418"}]}`))
+	}))
+	defer partner.Close()
+
+	opts := jwtsvc.KeydeskTokenOptions{Issuer: "keydesk", Subject: own, Audience: []string{"keydesk", "socket"},
+		SigningMethod: jwt.SigningMethodHS256, VipURL: "vip.example"}
+	issuer := jwtsvc.NewKeydeskTokenIssuer(secret, "random", opts)
+	t.Setenv("PRO_PRODUCT_BASIC", "")
+	t.Setenv("PRO_PRODUCT_UNLIM", "")
+
+	override := ""
+	src := NewSocketKeysSource(issuer, ProKeyProductsFromEnv(), partner.URL, partner.Client()).
+		WithSubject(func() string { return override })
+
+	keys, err := src.Keys(t.Context())
+	if err != nil || len(keys) != 1 || keys[0].ID != "mine" || seenSub != own {
+		t.Fatalf("own id: %+v %v sub %q", keys, err, seenSub)
+	}
+
+	override = bound
+	src.Forget()
+
+	keys, err = src.Keys(t.Context())
+	if err != nil || len(keys) != 1 || keys[0].ID != "theirs" || keys[0].Kind != ProKeyKindUnlim || seenSub != bound {
+		t.Fatalf("bound id: %+v %v sub %q", keys, err, seenSub)
+	}
+
+	// back to the own id when the override is cleared
+	override = ""
+	src.Forget()
+
+	if keys, err = src.Keys(t.Context()); err != nil || len(keys) != 1 || keys[0].ID != "mine" || seenSub != own {
+		t.Fatalf("cleared: %+v %v sub %q", keys, err, seenSub)
 	}
 }

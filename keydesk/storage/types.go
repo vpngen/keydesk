@@ -250,6 +250,7 @@ type Brigade struct {
 	ProState              string                       `json:"pro_state,omitempty"`        // state decided by the ministry, see pro.go
 	ProUntil              time.Time                    `json:"pro_until,omitempty"`        // end of the current trial or paid period
 	ProSince              time.Time                    `json:"pro_since,omitempty"`        // first activation: anchor of the analytics periods
+	ProBillingUser        string                       `json:"pro_billing_user,omitempty"` // the brigade's billing user at the partner when not its own id (ministry billinguser, proon -user)
 	ProNetworkKeys        map[string]ProNetworkKeyMeta `json:"pro_network_keys,omitempty"` // brigadier's names of the partner (PRO network) keys, by good id
 	Country               string                       `json:"country,omitempty"`          // keydesk look: "" = ru (default), "kg"
 	BrigadeID             string                       `json:"brigade_id"`

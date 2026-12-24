@@ -434,7 +434,8 @@ func initSwaggerAPI(
 	handler := api.Serve(nil)
 	// PRO socket keys: the node fetches the partner's goods list itself, the
 	// browser never calls the partner (keydesk/socketkeys.go).
-	networkKeys := keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil)
+	networkKeys := keydesk.NewSocketKeysSource(issuer, keydesk.ProKeyProductsFromEnv(), "", nil).
+		WithSubject(func() string { return db.ProStatus().BillingUser }) // a brigade bound to another billing user (proon -user)
 	handler = keydesk.SocketKeysMiddleware(keydesk.SocketKeysHandler(
 		networkKeys,
 		authorizer,

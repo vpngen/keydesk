@@ -44,10 +44,11 @@ func NormalizeProState(state string) (string, error) {
 
 // ProStatus - what the node knows about the brigade's PRO.
 type ProStatus struct {
-	Active bool      // PRO features are on (trial or paid)
-	State  string    // one of the ProState* values
-	Until  time.Time // end of the current trial or paid period; zero = open-ended or unknown
-	Since  time.Time // first activation
+	Active      bool      // PRO features are on (trial or paid)
+	State       string    // one of the ProState* values
+	Until       time.Time // end of the current trial or paid period; zero = open-ended or unknown
+	Since       time.Time // first activation
+	BillingUser string    // the partner user the brigade lives on when not its own id (proon -user); "" = own id
 }
 
 // SetProState - store the PRO state the ministry decided (mirror of SetVIP):
@@ -88,6 +89,28 @@ func (db *BrigadeStorage) SetProState(state string, until time.Time) error {
 	}
 
 	capMonthlyQuotas(brigade, uint64(db.MonthlyQuotaRemaining))
+
+	if err := f.Commit(brigade); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	return nil
+}
+
+// SetProBillingUser - store the partner user the brigade lives on (the
+// ministry's proon relay passes -user for a brigade bound to another billing
+// user, nothing for one on its own id, which clears it). The socket keys
+// source lists the partner's goods under this user instead of the brigade's
+// own obfuscated id.
+func (db *BrigadeStorage) SetProBillingUser(user string) error {
+	f, brigade, err := db.OpenDbToModify()
+	if err != nil {
+		return fmt.Errorf("open to modify: %w", err)
+	}
+
+	defer f.Close()
+
+	brigade.ProBillingUser = user
 
 	if err := f.Commit(brigade); err != nil {
 		return fmt.Errorf("commit: %w", err)
@@ -137,10 +160,11 @@ func (db *BrigadeStorage) ProStatus() ProStatus {
 	}
 
 	status := ProStatus{
-		Active: atomic.LoadInt64(&brigade.PRO) > 0,
-		State:  brigade.ProState,
-		Until:  brigade.ProUntil,
-		Since:  brigade.ProSince,
+		Active:      atomic.LoadInt64(&brigade.PRO) > 0,
+		State:       brigade.ProState,
+		Until:       brigade.ProUntil,
+		Since:       brigade.ProSince,
+		BillingUser: brigade.ProBillingUser,
 	}
 
 	if status.Active && !IsProStateActive(status.State) {

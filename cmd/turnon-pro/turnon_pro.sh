@@ -1,7 +1,7 @@
 #!/bin/sh
 
 ### Turn on/off PRO for brigadier
-### Options from the realm: -id <brigade_id> [-state trial|paid|expired|cancelled] [-until <RFC3339|YYYY-MM-DD>]
+### Options from the realm: -id <brigade_id> [-state trial|paid|expired|cancelled] [-until <RFC3339|YYYY-MM-DD>] [-user <billing user uuid>]
 ### and -on | -off appended by the dispatcher (proon / prooff).
 
 # [ ${FLOCKER} != $0 ] && exec env FLOCKER="$0" flock -e "$0" "$0" $@ ||
@@ -46,7 +46,7 @@ EOF
 printdef () {
         msg="$1"
 
-        echo "Usage: $0 -id <brigabe_id_encoded> [-state <state>] [-until <time>] -on|-off" >&2
+        echo "Usage: $0 -id <brigabe_id_encoded> [-state <state>] [-until <time>] [-user <uuid>] -on|-off" >&2
         echo "  +debug: -d <db_dir>" >&2
         
         fatal "400" "Bad request" "${msg}"
@@ -82,6 +82,10 @@ while [ "$#" -gt 0 ]; do
                 until="$2"
                 shift 2
                 ;;
+        -user)
+                billing_user="$2"
+                shift 2
+                ;;
         *)
                 printdef "Unknown option: $1"
                 ;;
@@ -99,6 +103,9 @@ if [ -n "${state}" ]; then
 fi
 if [ -n "${until}" ]; then
         set -- "$@" -until "${until}"
+fi
+if [ -n "${billing_user}" ]; then
+        set -- "$@" -user "${billing_user}"
 fi
 
 

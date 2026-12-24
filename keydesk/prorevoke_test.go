@@ -32,7 +32,8 @@ func TestProRevokeHandler(t *testing.T) {
 	fetches := 0
 	partner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fetches++
-		w.Write([]byte(`{"result":"success","data":[{"user_id":"` + subject + `","good_id":"good-7","good_content":"https://k/7","good_expiry_datetime":"2027-01-15T00:00:00Z","product_id":"fb920f9a-c967-42dd-a452-7d7f568b4eea"}]}`))
+		w.Write([]byte(`{"result":"success","data":[{"user_id":"` + subject + `","good_id":"good-7","good_content":"https://k/7","good_expiry_datetime":"2027-01-15T00:00:00Z","product_id":"fb920f9a-c967-42dd-a452-7d7f568b4eea"},
+		 {"user_id":"` + subject + `","good_id":"good-v","good_content":"https://k/v","product_id":"b24a9524-6922-4f55-9456-f63ea33dc57f"}]}`))
 	}))
 	defer partner.Close()
 
@@ -73,6 +74,11 @@ func TestProRevokeHandler(t *testing.T) {
 
 	if rec := call(http.MethodDelete, SocketKeysPath+"/../x", token); rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
 		t.Fatalf("bad id: %d", rec.Code)
+	}
+
+	// the partner's VIP key (kind vip): refused with its own word, the issuer never asked, no meta written
+	if rec := call(http.MethodDelete, SocketKeysPath+"/good-v", token); rec.Code != http.StatusConflict || len(fake.got) != 0 || !strings.Contains(rec.Body.String(), ProRevokeStatusVIPKey) || meta.labels["good-v"].RevokeRequestedAt != "" {
+		t.Fatalf("vip key: %d %s %v", rec.Code, rec.Body.String(), fake.got)
 	}
 
 	rec := call(http.MethodDelete, SocketKeysPath+"/good-7", token)

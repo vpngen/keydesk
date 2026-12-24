@@ -108,8 +108,10 @@ func TestProIssueHandler(t *testing.T) {
 
 	fake.got = nil
 
-	// one Basic at the partner against a cap of one: refused here with the cap, the helper is never asked
-	goods = `{"user_id":"` + subject + `","good_id":"b1","good_content":"x","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"}`
+	// one Basic at the partner against a cap of one: refused here with the cap, the helper is never asked;
+	// the VIP key next to it is the partner's (kind vip) and counts for nothing
+	goods = `{"user_id":"` + subject + `","good_id":"b1","good_content":"x","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"},` +
+		`{"user_id":"` + subject + `","good_id":"v1","good_content":"v","product_id":"fafe1be0-79c8-4c1c-8351-a4c3947e5e50","product_provider":"Tribute"}`
 	src.Forget()
 
 	rec := call(http.MethodPost, token, `{"kind":"basic"}`)
@@ -125,9 +127,10 @@ func TestProIssueHandler(t *testing.T) {
 	fake.got, goods = nil, ""
 	src.Forget()
 
-	// paid (2026-12-24): all keys of the kind count against the paid cap, two Basic here
+	// paid (2026-12-24): all keys of the kind count against the paid cap, two Basic here (the VIP key does not count)
 	status.State = storage.ProStatePaid
 	goods = `{"user_id":"` + subject + `","good_id":"b1","good_content":"x","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"},` +
+		`{"user_id":"` + subject + `","good_id":"v1","good_content":"v","product_id":"15fdbb90-c1eb-4722-b95b-123d26cdebc7","product_provider":"Gatepay"},` +
 		`{"user_id":"` + subject + `","good_id":"b2","good_content":"y","product_id":"6483dac0-72a3-43b5-9e9b-85e55ed19bdb","product_provider":"Debit"}`
 	src.Forget()
 

@@ -41,13 +41,25 @@ func TestBuildProInvoicePreview(t *testing.T) {
 	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
 	iso := func(tm time.Time) string { return tm.Format(time.RFC3339) }
 
-	// Three keys taken on the 5th of December (included), one on the 15th (extra).
+	// Three keys taken on the 5th of December (included), one on the 15th (extra),
+	// and the partner's VIP key (kind vip), which takes no slot and gets no line.
 	keys := []SocketKey{
 		{ID: "k4", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 15)), Label: "Петя"},
 		{ID: "k1", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
 		{ID: "k2", Kind: "basic", ExpiresAt: iso(day(2027, 1, 5))},
 		{ID: "k3", Kind: "unlim", ExpiresAt: iso(day(2027, 1, 5))},
+		{ID: "v1", Kind: ProKeyKindVIP, ExpiresAt: iso(day(2026, 12, 28))},
 	}
+
+	t.Run("vip keys alone are not billed", func(t *testing.T) {
+		status := storage.ProStatus{Active: true, State: storage.ProStatePaid, Until: day(2027, 1, 10), Since: day(2026, 11, 10)}
+		vips := []SocketKey{{ID: "v1", Kind: ProKeyKindVIP}, {ID: "v2", Kind: ProKeyKindVIP, ExpiresAt: iso(day(2027, 1, 2))}, {ID: "v3", Kind: ProKeyKindVIP}, {ID: "v4", Kind: ProKeyKindVIP}}
+		got := BuildProInvoicePreview(now, status, vips, prices)
+
+		if got == nil || len(got.Lines) != 1 || got.ExtraKeys != 0 || got.TotalCents != 2000 {
+			t.Fatalf("vip only: %+v", got)
+		}
+	})
 
 	t.Run("inactive", func(t *testing.T) {
 		if got := BuildProInvoicePreview(now, storage.ProStatus{State: storage.ProStateExpired}, keys, prices); got != nil {

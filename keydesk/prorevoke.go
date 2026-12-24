@@ -29,6 +29,7 @@ import (
 
 const (
 	ProRevokeStatusNotFound = "not_found" // 404: not one of the brigade's keys
+	ProRevokeStatusVIPKey   = "vip_key"   // 409: the partner's VIP key, not switched off from here
 	proRevokeRequestPrefix  = "rev-"
 )
 
@@ -96,6 +97,15 @@ func ProRevokeHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAutho
 
 		if key == nil {
 			writeProIssueAnswer(w, http.StatusNotFound, ProIssueAnswer{Status: ProRevokeStatusNotFound, Message: "no such key of this brigade"})
+
+			return
+		}
+
+		// A vip key is the partner's good the brigadier pays the partner for;
+		// the ministry would not revoke it either (prokeys ignores non-PRO
+		// products), so refuse it here with a clear word.
+		if key.Kind == ProKeyKindVIP {
+			writeProIssueAnswer(w, http.StatusConflict, ProIssueAnswer{Status: ProRevokeStatusVIPKey, Kind: key.Kind, Message: "a VIP key is the partner's, it is not switched off from the keydesk"})
 
 			return
 		}

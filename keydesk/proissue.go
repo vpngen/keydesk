@@ -60,6 +60,11 @@ const (
 
 	ProKeyKindBasic = "basic"
 	ProKeyKindUnlim = "unlim"
+	// ProKeyKindVIP - a socket key of the partner that is not a PRO product:
+	// the key of the VIP subscription itself or a bought VIP key. The
+	// brigadier paid the partner for it, so the list shows it (2026-12-25),
+	// but it is nobody's PRO key: no cap, no invoice line, no switch-off here.
+	ProKeyKindVIP = "vip"
 )
 
 // ProIssueRequest is what the keydesk sends to the helper.

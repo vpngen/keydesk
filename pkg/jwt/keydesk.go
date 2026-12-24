@@ -79,6 +79,14 @@ func (i KeydeskTokenIssuer) Subject() string {
 	return i.options.Subject
 }
 
+// WithSubject - the same issuer speaking for another partner user id (a
+// brigade bound to a billing user that is not its own obfuscated id).
+func (i KeydeskTokenIssuer) WithSubject(subject string) KeydeskTokenIssuer {
+	i.options.Subject = subject
+
+	return i
+}
+
 // ClockSkewAllowance - nbf/iat are backdated by this much; exp is not.
 const ClockSkewAllowance = time.Minute
 

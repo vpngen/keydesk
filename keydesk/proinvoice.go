@@ -268,6 +268,8 @@ func BuildProInvoicePreviewWithMeta(now time.Time, status storage.ProStatus, key
 		return nil
 	}
 
+	keys = billableSocketKeys(keys)
+
 	ended := map[string]time.Time{}
 	listed := map[string]bool{}
 
@@ -397,6 +399,23 @@ func BuildProInvoicePreviewWithMeta(now time.Time, status storage.ProStatus, key
 	}
 
 	return preview
+}
+
+// billableSocketKeys - the keys the PRO subscription pays for: the PRO kinds
+// only. A vip key (ProKeyKindVIP) is the partner's own good the brigadier
+// pays the partner for; it takes no included slot and gets no line.
+func billableSocketKeys(keys []SocketKey) []SocketKey {
+	out := make([]SocketKey, 0, len(keys))
+
+	for _, k := range keys {
+		if k.Kind == ProKeyKindVIP {
+			continue
+		}
+
+		out = append(out, k)
+	}
+
+	return out
 }
 
 // ProInvoicesHandler serves ProInvoicesPath: GET with a valid keydesk bearer

@@ -6,9 +6,13 @@ package keydesk
 // used to send to the partner (iss keydesk, sub = partner user id, aud
 // keydesk+socket, vip true) and POSTs the goods list; goods of the PRO key
 // products (PRO_PRODUCT_BASIC / PRO_PRODUCT_UNLIM) come back with their kind,
-// everything else (the VIP subscription, VIP keys) is left out. Issuing a key
-// is not here: the keydesk sends the brigadier to the bot (prokey verb in the
-// ministry), see embassy-tgbot/context/PRO_STATE_TRIAL.md 8.8 and 8.13.
+// every other good with a key link (the VIP subscription's own key, bought
+// VIP keys) comes back as kind vip: the brigadier paid the partner for those
+// and the PRO interface replaces the VIP one where he used to see them
+// (2026-12-25). They are read-only here: not counted, not billed, not
+// switched off, not annotated. Issuing a key is not here: the keydesk sends
+// the brigadier to the bot (prokey verb in the ministry), see
+// embassy-tgbot/context/PRO_STATE_TRIAL.md 8.8 and 8.13.
 
 import (
 	"context"
@@ -74,7 +78,7 @@ func ProKeyProductsFromEnv() ProKeyProducts {
 // SocketKey is one row of the answer.
 type SocketKey struct {
 	ID        string `json:"id"`                       // the partner's good_id
-	Kind      string `json:"kind"`                     // basic | unlim
+	Kind      string `json:"kind"`                     // basic | unlim | vip (ProKeyKindVIP: the partner's, read-only)
 	ProductID string `json:"product_id"`               //
 	ExpiresAt string `json:"expires_at,omitempty"`     // RFC 3339, when the partner gives one
 	Content   string `json:"content"`                  // good_content: the key page link, as the VIP cards get it
@@ -106,6 +110,7 @@ type partnerList struct {
 // short cache.
 type SocketKeysSource struct {
 	issuer   jwtsvc.KeydeskTokenIssuer
+	subject  func() string // override of the partner user id (storage ProStatus.BillingUser); nil or "" = the issuer's
 	products ProKeyProducts
 	listURL  string // POST target, default https://<vip_url claim>
 	http     *http.Client
@@ -140,6 +145,26 @@ func (s *SocketKeysSource) Forget() {
 	s.fetched = time.Time{}
 }
 
+// WithSubject makes the source speak for the partner user the brigade is
+// bound to, when the node knows one (proon -user, ministry billinguser): the
+// token's sub and the goods filter use it instead of the brigade's own id.
+func (s *SocketKeysSource) WithSubject(subject func() string) *SocketKeysSource {
+	s.subject = subject
+
+	return s
+}
+
+// issuerFor - the issuer and subject of this fetch: the override when set.
+func (s *SocketKeysSource) issuerFor() (jwtsvc.KeydeskTokenIssuer, string) {
+	if s.subject != nil {
+		if sub := strings.TrimSpace(s.subject()); sub != "" && sub != s.issuer.Subject() {
+			return s.issuer.WithSubject(sub), sub
+		}
+	}
+
+	return s.issuer, s.issuer.Subject()
+}
+
 // Keys returns the PRO keys of the brigade, from the cache when it is fresh.
 func (s *SocketKeysSource) Keys(ctx context.Context) ([]SocketKey, error) {
 	s.mu.Lock()
@@ -160,7 +185,9 @@ func (s *SocketKeysSource) Keys(ctx context.Context) ([]SocketKey, error) {
 }
 
 func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
-	token, err := s.issuer.Sign(s.issuer.CreateToken(socketKeysTokenTTL, true))
+	issuer, subject := s.issuerFor()
+
+	token, err := issuer.Sign(issuer.CreateToken(socketKeysTokenTTL, true))
 	if err != nil {
 		return nil, fmt.Errorf("sign token: %w", err)
 	}
@@ -197,7 +224,6 @@ func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
 		return nil, fmt.Errorf("goods list: result %q", list.Result)
 	}
 
-	subject := s.issuer.Subject()
 	keys := make([]SocketKey, 0, len(list.Data))
 
 	for _, g := range list.Data {
@@ -207,7 +233,7 @@ func (s *SocketKeysSource) fetch(ctx context.Context) ([]SocketKey, error) {
 
 		kind, ok := s.products[strings.ToLower(strings.TrimSpace(g.ProductID))]
 		if !ok {
-			continue
+			kind = ProKeyKindVIP
 		}
 
 		keys = append(keys, SocketKey{ID: g.GoodID, Kind: kind, ProductID: strings.ToLower(g.ProductID), ExpiresAt: g.Expiry, Content: g.Content})
@@ -322,21 +348,28 @@ func SocketKeysHandler(src *SocketKeysSource, authorizer jwtsvc.KeydeskTokenAuth
 }
 
 // renameNetworkKey stores the label and / or the sale price of one of the
-// brigade's keys: the id must be in the partner's current list, the label is
-// trimmed and capped at MaxNetworkKeyLabel runes, the price is
-// 0..MaxNetworkKeySoldCents; an empty label or a zero price clears the value.
+// brigade's keys: the id must be in the partner's current list and be a PRO
+// key (a vip key is the partner's, read-only here), the label is trimmed and
+// capped at MaxNetworkKeyLabel runes, the price is 0..MaxNetworkKeySoldCents;
+// an empty label or a zero price clears the value.
 func renameNetworkKey(w http.ResponseWriter, r *http.Request, keys []SocketKey, id string, meta NetworkKeyMetaStore) {
-	known := false
-	for _, k := range keys {
-		if k.ID == id {
-			known = true
+	var key *SocketKey
+	for i := range keys {
+		if keys[i].ID == id {
+			key = &keys[i]
 
 			break
 		}
 	}
 
-	if !known {
+	if key == nil {
 		http.Error(w, "no such key", http.StatusNotFound)
+
+		return
+	}
+
+	if key.Kind == ProKeyKindVIP {
+		http.Error(w, "a VIP key is the partner's, it cannot be annotated here", http.StatusConflict)
 
 		return
 	}

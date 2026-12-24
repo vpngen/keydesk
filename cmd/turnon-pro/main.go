@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/vpngen/keydesk/keydesk"
 	"github.com/vpngen/keydesk/keydesk/storage"
 )
@@ -29,6 +31,7 @@ type action struct {
 	on    bool
 	state string
 	until time.Time
+	user  string // billing user at the partner (proon -user), "" = the brigade's own id
 }
 
 func main() {
@@ -80,6 +83,7 @@ func parseArgs() (action, string, string, error) {
 	actionOff := flag.Bool("off", false, "Turn PRO off (state expired, cancelled or none, default none)")
 	state := flag.String("state", "", "PRO state decided by the ministry: trial | paid | expired | cancelled")
 	until := flag.String("until", "", "End of the trial or paid period, RFC 3339 or YYYY-MM-DD (UTC)")
+	user := flag.String("user", "", "The brigade's billing user at the partner when it is not the brigade's own id (uuid); absent clears it")
 
 	flag.Parse()
 
@@ -90,6 +94,15 @@ func parseArgs() (action, string, string, error) {
 	act, err := newAction(*actionOn, *state, *until)
 	if err != nil {
 		return action{}, "", "", err
+	}
+
+	if u := strings.TrimSpace(*user); u != "" {
+		id, err := uuid.Parse(u)
+		if err != nil {
+			return action{}, "", "", fmt.Errorf("user %q: not a uuid: %w", u, err)
+		}
+
+		act.user = id.String()
 	}
 
 	if *filedbDir != "" {
@@ -171,10 +184,15 @@ func formatUntil(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// Do - store the PRO state.
+// Do - store the PRO state and the billing user the brigade lives on (empty
+// when the brigade is on its own id, which clears a stale override).
 func Do(db *storage.BrigadeStorage, act action) error {
 	if err := db.SetProState(act.state, act.until); err != nil {
 		return fmt.Errorf("set PRO state: %w", err)
+	}
+
+	if err := db.SetProBillingUser(act.user); err != nil {
+		return fmt.Errorf("set PRO billing user: %w", err)
 	}
 
 	return nil
